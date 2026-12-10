@@ -35,7 +35,7 @@ The target already contains one target-owned shell (`PreExistingTargetAsset`). T
 
 ## Quick Start
 
-**Prerequisites:** Docker and Docker Compose, and free ports `8080` (target gateway and UI), `8081` (pgAdmin), `8083` (DPP API), `8092` (target registry/repository), `3000` (Grafana) and `9090` (Prometheus).
+**Prerequisites:** Docker and Docker Compose, and free ports `8080` (target gateway and UI), `8081` (pgAdmin), `8083` (DPP API), `8092` (target registry/repository), `9999` (PostgreSQL), `3000` (Grafana) and `9090` (Prometheus).
 
 Clone both repositories side by side:
 
@@ -54,6 +54,25 @@ docker compose ps
 ```
 
 The `--build` flag is required because this example builds the Export Service (and the DPP Plugin) from local source. Do not run another TwinEngine example at the same time, because the examples share container names and ports.
+
+## CPU and Memory Limits
+
+The DataEngine, DPP Plugin and PostgreSQL limits use the same defaults as the Observability Compose file. Override them using environment variables or an `.env` file in this example directory:
+
+| Service | CPU variable (default) | Memory variable (default) |
+|---|---|---|
+| DataEngine | `TWINENGINE_CPU` (`0.5`) | `TWINENGINE_MEMORY` (`1g`) |
+| DPP Plugin | `DPP_PLUGIN_CPU` (`0.5`) | `DPP_PLUGIN_MEMORY` (`1g`) |
+| PostgreSQL | `POSTGRES_CPU` (`2`) | `POSTGRES_MEMORY` (`4g`) |
+| Export Service | `EXPORT_SERVICE_CPU` (`1`) | `EXPORT_SERVICE_MEMORY` (`1g`) |
+
+CPU values are the number of cores; memory values use Docker units such as `m` or `g`. Other services are not limited by this configuration.
+
+Export throughput settings can also be overridden: `EXPORT_CRON` (`*/3 * * * *`), `EXPORT_RUN_TIMEOUT_MINUTES` (`120`), `EXPORT_PARALLELISM` (`10`), `EXPORT_SOURCE_LIMIT` (`500`, page size for shell, submodel and descriptor reads) and `EXPORT_HTTP_TIMEOUT_SECONDS` (`30`).
+
+## Performance Scenarios
+
+The [performance](performance) folder contains a scenario harness that resets this stack, bulk-loads assets, runs one export, and evaluates the result. It checks run status, duration, failures, ledger counts, idempotent re-runs, and peak CPU and memory of DataEngine, DPP Plugin, PostgreSQL and Export Service. The `ExportServicePerformanceTuner` agent uses it to search for the minimum passing configuration. See [performance/README.md](performance/README.md).
 
 ## Using the DPP API
 
@@ -83,14 +102,25 @@ The [apiCollection](apiCollection) folder contains ready-to-use requests (Bruno 
 | **target-registry-repository** | 8092 | Target: independent AAS environment with one target-owned shell |
 | **aas-ui-target** | - | Target AAS UI, reachable only through nginx |
 | **dpp-api** | 8083 | Serves Digital Product Passports from the target data |
-| **postgres** | - | Hosts the `twinengine`, `basyxSourceDB`, `basyxTargetDB` and `exportstate` databases |
+| **postgres** | 9999 | Hosts the `twinengine`, `basyxSourceDB`, `basyxTargetDB` and `exportstate` databases |
 | **pgadmin** | 8081 | Database administration (`admin@example.com` / `admin`) |
 | **otel-lgtm** | 3000, 9090 | Grafana and Prometheus |
+| **otel-docker-stats-collector** | - | Collects Docker CPU and memory usage |
+| **docker-resource-exporter** | - | Exposes configured Docker CPU and memory limits |
 
 ## Observability
 
 DataEngine, the DPP Plugin and the Export Service send traces, logs and metrics to Grafana at `http://localhost:3000` (no login). In **Explore → Tempo**, search for the service `ExportService` to follow one export run end to end. This is a development setup without authentication or persistence.
 
+For CPU and memory usage, open **Dashboards → Containers → TwinEngine Core Services Observability** in Grafana. The shared dashboard and collector configuration monitor `twinengine-dataengine`, `dpp-plugin`, `postgres` and `export-service`. CPU usage is shown as a percentage of each container's configured CPU limit.
+
+If the stack was already running when the dashboard or collector configuration changed, recreate those two services to load the updated files:
+
+```bash
+docker compose up -d --no-deps --force-recreate otel-lgtm otel-docker-stats-collector
+```
+
+Both metrics containers access the Docker socket as root. A read-only socket mount does not restrict Docker API operations; only use this setup on a trusted local development host.
 
 ## Troubleshooting
 

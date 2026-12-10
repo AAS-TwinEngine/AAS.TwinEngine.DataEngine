@@ -49,3 +49,6 @@ $RECYCLE.BIN/
 examples/AAS.TwinEngine.Observability/k6-script/results/*.csv
 examples/AAS.TwinEngine.Observability/k6-script/results/*.json
 examples/AAS.TwinEngine.Observability/k6-script/results/*.html
+
+# Export Service performance scenario outputs
+examples/AAS.TwinEngine.DPP-API/performance/results/

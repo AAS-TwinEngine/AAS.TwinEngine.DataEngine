@@ -15,6 +15,10 @@ services:
   postgres:
     image: postgres:16-alpine
     container_name: postgres
+    cpus: ${POSTGRES_CPU:-2}
+    mem_limit: ${POSTGRES_MEMORY:-4g}
+    ports:
+      - "9999:5432"
     environment:
       POSTGRES_DB: twinengine
       POSTGRES_USER: postgres
@@ -28,7 +32,8 @@ services:
       - postgres-data:/var/lib/postgresql/data
     restart: always
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U postgres -d twinengine"]
+      # TCP check: the init server only listens on the Unix socket, so this waits for the real server.
+      test: ["CMD-SHELL", "pg_isready -h 127.0.0.1 -U postgres -d twinengine"]
       interval: 10s
       timeout: 5s
       retries: 5
@@ -38,11 +43,15 @@ services:
   twinengine-dataengine:
     image: ghcr.io/aas-twinengine/dataengine:v1.3.0
     container_name: twinengine-dataengine
+    cpus: ${TWINENGINE_CPU:-0.5}
+    mem_limit: ${TWINENGINE_MEMORY:-1g}
     build:
       context: ../../source
       dockerfile: ./AAS.TwinEngine.DataEngine/Dockerfile
     depends_on:
       dpp-plugin:
+        condition: service_started
+      otel-lgtm:
         condition: service_started
     restart: always
     healthcheck:
@@ -99,12 +108,16 @@ services:
   dpp-plugin:
     image: ghcr.io/aas-twinengine/plugindpp:v1.3.0
     container_name: dpp-plugin
+    cpus: ${DPP_PLUGIN_CPU:-0.5}
+    mem_limit: ${DPP_PLUGIN_MEMORY:-1g}
     build:
       context: ../../../AAS.TwinEngine.Plugin.DPP/source
       dockerfile: ./AAS.TwinEngine.Plugin.RelationalDatabase/Dockerfile
     depends_on:
       postgres:
         condition: service_healthy
+      otel-lgtm:
+        condition: service_started
     restart: always
     environment:
       - OpenTelemetry__OtlpEndpoint=http://otel-lgtm:4317
@@ -352,6 +365,8 @@ services:
   export-service:
     image: ghcr.io/aas-twinengine/exportservice:v1.3.0
     container_name: export-service
+    cpus: ${EXPORT_SERVICE_CPU:-1}
+    mem_limit: ${EXPORT_SERVICE_MEMORY:-1g}
     build:
       context: ../../source
       dockerfile: ./AAS.TwinEngine.ExportService/Dockerfile
@@ -379,10 +394,10 @@ services:
       - ExportService__Observability__OtlpEndpoint=http://otel-lgtm:4317
       - ExportService__Observability__ServiceName=ExportService
       # Scheduling and throughput. Override these in .env for large datasets, e.g.
-      # EXPORT_CRON="0 * * * *", EXPORT_RUN_TIMEOUT_MINUTES=180, EXPORT_PARALLELISM=20.
+      # EXPORT_CRON="0 * * * *", EXPORT_RUN_TIMEOUT_MINUTES=180, EXPORT_PARALLELISM=20, EXPORT_SOURCE_LIMIT=1000.
       - ExportService__Scheduler__Enabled=true
-      - ExportService__Scheduler__CronExpression=*/3 * * * *
-      - ExportService__Scheduler__RunTimeoutMinutes=${EXPORT_RUN_TIMEOUT_MINUTES:-30}
+      - ExportService__Scheduler__CronExpression=${EXPORT_CRON:-*/3 * * * *}
+      - ExportService__Scheduler__RunTimeoutMinutes=${EXPORT_RUN_TIMEOUT_MINUTES:-120}
       - ExportService__Resilience__MaxRetryAttempts=3
       - ExportService__Resilience__InitialDelaySeconds=2
       - ExportService__Resilience__BackoffMultiplier=2.0
@@ -394,22 +409,22 @@ services:
       - ExportService__Sources__ShellDescriptors__BaseUrl=http://twinengine-dataengine:8080
       - ExportService__Sources__ShellDescriptors__Path=/shell-descriptors
       - ExportService__Sources__ShellDescriptors__HealthEndpoint=/healthz
-      - ExportService__Sources__ShellDescriptors__Limit=250
+      - ExportService__Sources__ShellDescriptors__Limit=${EXPORT_SOURCE_LIMIT:-500}
       - ExportService__Sources__ShellDescriptors__Enabled=true
       - ExportService__Sources__SubmodelDescriptors__BaseUrl=http://twinengine-dataengine:8080
       - ExportService__Sources__SubmodelDescriptors__Path=/submodel-descriptors
       - ExportService__Sources__SubmodelDescriptors__HealthEndpoint=/healthz
-      - ExportService__Sources__SubmodelDescriptors__Limit=250
+      - ExportService__Sources__SubmodelDescriptors__Limit=${EXPORT_SOURCE_LIMIT:-500}
       - ExportService__Sources__SubmodelDescriptors__Enabled=true
       - ExportService__Sources__Shells__BaseUrl=http://twinengine-dataengine:8080
       - ExportService__Sources__Shells__Path=/shells
       - ExportService__Sources__Shells__HealthEndpoint=/healthz
-      - ExportService__Sources__Shells__Limit=250
+      - ExportService__Sources__Shells__Limit=${EXPORT_SOURCE_LIMIT:-500}
       - ExportService__Sources__Shells__Enabled=true
       - ExportService__Sources__Submodels__BaseUrl=http://twinengine-dataengine:8080
       - ExportService__Sources__Submodels__Path=/submodels
       - ExportService__Sources__Submodels__HealthEndpoint=/healthz
-      - ExportService__Sources__Submodels__Limit=250
+      - ExportService__Sources__Submodels__Limit=${EXPORT_SOURCE_LIMIT:-500}
       - ExportService__Sources__Submodels__Enabled=true
       - ExportService__Sources__ConceptDescriptions__BaseUrl=http://source-registry-repository:8080
       - ExportService__Sources__ConceptDescriptions__Path=/concept-descriptions
@@ -451,6 +466,37 @@ services:
     ports:
       - "3000:3000"
       - "9090:9090"
+    volumes:
+      - ../AAS.TwinEngine.Observability/grafana/prometheus.yaml:/otel-lgtm/prometheus.yaml:ro
+      - ../AAS.TwinEngine.Observability/grafana/provisioning/dashboards/container-dashboard-provider.yaml:/otel-lgtm/grafana/conf/provisioning/dashboards/container-dashboard-provider.yaml:ro
+      - ../AAS.TwinEngine.Observability/grafana/dashboards/container-observability.json:/otel-config/grafana/dashboards/container-observability.json:ro
+    restart: always
+    networks:
+      - twinengine-network
+
+  docker-resource-exporter:
+    build:
+      context: ../AAS.TwinEngine.Observability/observability
+      dockerfile: Dockerfile.exporter
+    container_name: docker-resource-exporter
+    user: "0:0"
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock:ro
+    restart: always
+    networks:
+      - twinengine-network
+
+  otel-docker-stats-collector:
+    image: otel/opentelemetry-collector-contrib:0.153.0
+    container_name: otel-docker-stats-collector
+    user: "0:0"
+    command: ["--config=/etc/otelcol-contrib/config.yaml"]
+    volumes:
+      - ../AAS.TwinEngine.Observability/observability/otel-collector-config.yaml:/etc/otelcol-contrib/config.yaml:ro
+      - /var/run/docker.sock:/var/run/docker.sock:ro
+    depends_on:
+      otel-lgtm:
+        condition: service_started
     restart: always
     networks:
       - twinengine-network

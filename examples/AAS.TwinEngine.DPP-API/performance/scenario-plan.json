@@ -1,0 +1,75 @@
+{
+  "$comment": "Scenario plan for the ExportServicePerformanceTuner agent. Each scenario maps 1:1 to Invoke-ExportScenario.ps1 parameters. Phases run in order; later phases are generated adaptively from earlier results.",
+  "utilizationCeilingPercent": 90,
+  "targetAssetCount": 100000,
+  "maxScenarioRuns": 30,
+  "baseline": {
+    "BatchSize": 1000,
+    "TwinEngineCpu": "2",
+    "TwinEngineMemory": "2g",
+    "DppPluginCpu": "2",
+    "DppPluginMemory": "2g",
+    "PostgresCpu": "2",
+    "PostgresMemory": "4g",
+    "ExportServiceCpu": "2",
+    "ExportServiceMemory": "2g",
+    "RunTimeoutMinutes": 240,
+    "Parallelism": 10,
+    "SourceLimit": 500,
+    "HttpTimeoutSeconds": 30
+  },
+  "phases": [
+    {
+      "id": "A-smoke",
+      "goal": "Validate the stack, harness, metrics pipeline and idempotency on a tiny dataset.",
+      "scenarios": [
+        { "ScenarioName": "A-smoke-100", "AssetCount": 100, "VerifyIdempotency": true, "Build": true }
+      ]
+    },
+    {
+      "id": "B-scale-ladder",
+      "goal": "Measure duration and resource growth with generous resources. Stop at the first failure and diagnose before continuing.",
+      "scenarios": [
+        { "ScenarioName": "B-scale-1k", "AssetCount": 1000 },
+        { "ScenarioName": "B-scale-5k", "AssetCount": 5000 },
+        { "ScenarioName": "B-scale-10k", "AssetCount": 10000 },
+        { "ScenarioName": "B-scale-25k", "AssetCount": 25000 },
+        { "ScenarioName": "B-scale-50k", "AssetCount": 50000 },
+        { "ScenarioName": "B-scale-100k", "AssetCount": 100000, "VerifyIdempotency": true }
+      ]
+    },
+    {
+      "id": "C-throughput",
+      "goal": "At the target asset count, find the fastest passing Parallelism and SourceLimit combination without breaching the ceiling.",
+      "matrix": {
+        "Parallelism": [10, 20, 50],
+        "SourceLimit": [250, 500, 1000]
+      },
+      "rule": "Start with Parallelism, keeping SourceLimit at baseline. Then vary SourceLimit with the best Parallelism. Skip combinations that are dominated by an earlier failure."
+    },
+    {
+      "id": "D-resource-minimization",
+      "goal": "Lower one container's CPU, then memory, at a time while all others stay at baseline. Keep the lowest passing value.",
+      "steps": {
+        "Cpu": ["2", "1", "0.5", "0.25"],
+        "Memory": ["4g", "2g", "1g", "512m", "256m"]
+      },
+      "containers": ["ExportService", "TwinEngine", "DppPlugin", "Postgres"]
+    },
+    {
+      "id": "E-timeout-and-schedule",
+      "goal": "Set RunTimeoutMinutes to ceil(1.5 x measured duration in minutes), minimum 10, and confirm it passes with the minimized resources. Derive the cron interval from the timeout."
+    },
+    {
+      "id": "F-confirmation",
+      "goal": "Run the final combined minimum configuration twice with VerifyIdempotency. Both runs must pass. If one fails, raise only the breaching value by one step and repeat."
+    },
+    {
+      "id": "G-bulk-load",
+      "goal": "Informational: compare BatchSize 1000 and 5000 for the bulk load duration and PostgreSQL peaks at the target asset count.",
+      "scenarios": [
+        { "ScenarioName": "G-batch-5000", "BatchSize": 5000 }
+      ]
+    }
+  ]
+}
