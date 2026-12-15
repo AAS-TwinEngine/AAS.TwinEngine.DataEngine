@@ -174,8 +174,8 @@ public partial class SubmodelTemplateService(
                 selectedElement = GetListElementByIdShort(currentSubmodelElements!, segment.IdShort);
                 foreach (var index in segment.Indices)
                 {
-                    var list = selectedElement as SubmodelElementList ?? throw new InternalDataProcessingException();
-                    selectedElement = GetElementAtIndex(list, index) ?? throw new InternalDataProcessingException();
+                    var list = selectedElement as SubmodelElementList ?? throw new SubmodelElementNotFoundException();
+                    selectedElement = GetElementAtIndex(list, index) ?? throw new SubmodelElementNotFoundException();
                 }
             }
             else
@@ -190,7 +190,7 @@ public partial class SubmodelTemplateService(
                 return submodel;
             }
 
-            currentSubmodelElements = GetChildElements(selectedElement) ?? throw new InternalDataProcessingException();
+            currentSubmodelElements = GetChildElements(selectedElement) ?? throw new SubmodelElementNotFoundException();
         }
 
         throw new TemplateNotFoundException();
@@ -208,7 +208,7 @@ public partial class SubmodelTemplateService(
         var element = elements.FirstOrDefault(e => e.IdShort == idShort);
         if (element is not SubmodelElementList list)
         {
-            throw new InternalDataProcessingException();
+            throw new SubmodelElementNotFoundException();
         }
 
         RetainOnly(elements, idShort);
@@ -235,7 +235,7 @@ public partial class SubmodelTemplateService(
     {
         if (index < 0)
         {
-            throw new InternalDataProcessingException();
+            throw new SubmodelElementNotFoundException();
         }
 
         if (list.TypeValueListElement is AasSubmodelElements.SubmodelElementCollection or AasSubmodelElements.SubmodelElementList && list.Value?.Count == 1)
@@ -248,7 +248,7 @@ public partial class SubmodelTemplateService(
 
         if (index >= list.Value?.Count)
         {
-            throw new InternalDataProcessingException();
+            throw new SubmodelElementNotFoundException();
         }
 
         return list.Value?[index];

@@ -365,7 +365,7 @@ public class SubmodelTemplateServiceTests
         _templateProvider.GetFilteredSubmodelTemplateAsync(TemplateId, null, Arg.Any<CancellationToken>())
             .Returns(submodel);
 
-        await Assert.ThrowsAsync<InternalDataProcessingException>(() =>
+        await Assert.ThrowsAsync<SubmodelElementNotFoundException>(() =>
             _sut.GetSubmodelTemplateAsync(SubmodelId, path, null, CancellationToken.None));
     }
 
@@ -390,7 +390,7 @@ public class SubmodelTemplateServiceTests
     }
 
     [Fact]
-    public async Task GetSubmodelTemplateAsync_ThrowsInternalDataProcessingException_WhenTypeValueListElementIsProperty_AndListIndexExceedsAvailableElements()
+    public async Task GetSubmodelTemplateAsync_ThrowsSubmodelElementNotFoundException_WhenTypeValueListElementIsProperty_AndListIndexExceedsAvailableElements()
     {
         var submodel = TestData.CreateSubmodelWithPropertyInsideList();
         const string path = "listProperty[2]";
@@ -398,7 +398,7 @@ public class SubmodelTemplateServiceTests
         _templateProvider.GetFilteredSubmodelTemplateAsync(TemplateId, null, Arg.Any<CancellationToken>())
             .Returns(submodel);
 
-        await Assert.ThrowsAsync<InternalDataProcessingException>(() =>
+        await Assert.ThrowsAsync<SubmodelElementNotFoundException>(() =>
             _sut.GetSubmodelTemplateAsync(SubmodelId, path, null, CancellationToken.None));
     }
 
@@ -434,13 +434,13 @@ public class SubmodelTemplateServiceTests
     }
 
     [Fact]
-    public async Task GetSubmodelTemplateAsync_ThrowsInternalDataProcessingException_WhenNestedIndexTargetsNonList()
+    public async Task GetSubmodelTemplateAsync_ThrowsSubmodelElementNotFoundException_WhenNestedIndexTargetsNonList()
     {
         var submodel = TestData.CreateSubmodelWithModel3DList();
         _mappingProvider.GetTemplateId(SubmodelId).Returns(TemplateId);
         _templateProvider.GetFilteredSubmodelTemplateAsync(TemplateId, null, Arg.Any<CancellationToken>()).Returns(submodel);
 
-        await Assert.ThrowsAsync<InternalDataProcessingException>(() =>
+        await Assert.ThrowsAsync<SubmodelElementNotFoundException>(() =>
             _sut.GetSubmodelTemplateAsync(SubmodelId, "Model3D[0][0]", null, CancellationToken.None));
     }
 
