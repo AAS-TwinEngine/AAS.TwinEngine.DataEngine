@@ -28,20 +28,20 @@ public class AasRepositoryContentModifierControllerTests
 
     public static TheoryData<string, Func<AasRepositoryController, Task>, Content, object> Actions => new()
     {
-        { "/shells/{aas}/submodels/{sm}/$metadata", c => c.GetSubmodelMetadataByAasIdAsync("aas", "sm", Ct, null, null), Content.Metadata, new GetSubmodelByAasRequest("aas", "sm", null, null) },
-        { "/shells/{aas}/submodels/{sm}/$value", c => c.GetSubmodelValueOnlyByAasIdAsync("aas", "sm", Ct, Level.core, Extent.withBlobValue), Content.Value, new GetSubmodelByAasRequest("aas", "sm", Level.core, Extent.withBlobValue) },
-        { "/shells/{aas}/submodels/{sm}/$reference", c => c.GetSubmodelReferenceByAasIdAsync("aas", "sm", Ct, Level.core), Content.Reference, new GetSubmodelByAasRequest("aas", "sm", Level.core, null) },
-        { "/shells/{aas}/submodels/{sm}/$path", c => c.GetSubmodelPathByAasIdAsync("aas", "sm", Ct, Level.core), Content.Path, new GetSubmodelByAasRequest("aas", "sm", Level.core, null) },
+        { "/shells/{aas}/submodels/{sm}/$metadata", c => c.GetSubmodelMetadataByAasIdAsync("aas", "sm", null, null, Ct), Content.Metadata, new GetSubmodelByAasRequest("aas", "sm", null, null) },
+        { "/shells/{aas}/submodels/{sm}/$value", c => c.GetSubmodelValueOnlyByAasIdAsync("aas", "sm", Level.core, Extent.withBlobValue, Ct), Content.Value, new GetSubmodelByAasRequest("aas", "sm", Level.core, Extent.withBlobValue) },
+        { "/shells/{aas}/submodels/{sm}/$reference", c => c.GetSubmodelReferenceByAasIdAsync("aas", "sm", Level.core, Ct), Content.Reference, new GetSubmodelByAasRequest("aas", "sm", Level.core, null) },
+        { "/shells/{aas}/submodels/{sm}/$path", c => c.GetSubmodelPathByAasIdAsync("aas", "sm", Level.core, Ct), Content.Path, new GetSubmodelByAasRequest("aas", "sm", Level.core, null) },
 
-        { "/shells/{aas}/submodels/{sm}/submodel-elements/$metadata", c => c.GetAllSubmodelElementsMetadataByAasIdAsync("aas", "sm", "cur", Ct, 7, null, null), Content.Metadata, new GetAllSubmodelElementsByAasRequest("aas", "sm", 7, "cur", null, null) },
-        { "/shells/{aas}/submodels/{sm}/submodel-elements/$value", c => c.GetAllSubmodelElementsValueOnlyByAasIdAsync("aas", "sm", "cur", Ct, 7, Level.core, Extent.withBlobValue), Content.Value, new GetAllSubmodelElementsByAasRequest("aas", "sm", 7, "cur", Level.core, Extent.withBlobValue) },
-        { "/shells/{aas}/submodels/{sm}/submodel-elements/$reference", c => c.GetAllSubmodelElementsReferenceByAasIdAsync("aas", "sm", "cur", Ct, 7, Level.core), Content.Reference, new GetAllSubmodelElementsByAasRequest("aas", "sm", 7, "cur", Level.core, null) },
-        { "/shells/{aas}/submodels/{sm}/submodel-elements/$path", c => c.GetAllSubmodelElementsPathByAasIdAsync("aas", "sm", "cur", Ct, 7, Level.core), Content.Path, new GetAllSubmodelElementsByAasRequest("aas", "sm", 7, "cur", Level.core, null) },
+        { "/shells/{aas}/submodels/{sm}/submodel-elements/$metadata", c => c.GetAllSubmodelElementsMetadataByAasIdAsync("aas", "sm", 7, "cur", null, null, Ct), Content.Metadata, new GetAllSubmodelElementsByAasRequest("aas", "sm", 7, "cur", null, null) },
+        { "/shells/{aas}/submodels/{sm}/submodel-elements/$value", c => c.GetAllSubmodelElementsValueOnlyByAasIdAsync("aas", "sm", 7, "cur", Level.core, Extent.withBlobValue, Ct), Content.Value, new GetAllSubmodelElementsByAasRequest("aas", "sm", 7, "cur", Level.core, Extent.withBlobValue) },
+        { "/shells/{aas}/submodels/{sm}/submodel-elements/$reference", c => c.GetAllSubmodelElementsReferenceByAasIdAsync("aas", "sm", 7, "cur", Level.core, Ct), Content.Reference, new GetAllSubmodelElementsByAasRequest("aas", "sm", 7, "cur", Level.core, null) },
+        { "/shells/{aas}/submodels/{sm}/submodel-elements/$path", c => c.GetAllSubmodelElementsPathByAasIdAsync("aas", "sm", 7, "cur", Level.core, Extent.withBlobValue, Ct), Content.Path, new GetAllSubmodelElementsByAasRequest("aas", "sm", 7, "cur", Level.core, Extent.withBlobValue) },
 
-        { "/shells/{aas}/submodels/{sm}/submodel-elements/{path}/$metadata", c => c.GetSubmodelElementMetadataByAasIdAsync("aas", "sm", "path", Ct, null, null), Content.Metadata, new GetSubmodelElementByAasRequest("aas", "sm", "path", null, null) },
-        { "/shells/{aas}/submodels/{sm}/submodel-elements/{path}/$value", c => c.GetSubmodelElementValueOnlyByAasIdAsync("aas", "sm", "path", Ct, Level.core, Extent.withBlobValue), Content.Value, new GetSubmodelElementByAasRequest("aas", "sm", "path", Level.core, Extent.withBlobValue) },
-        { "/shells/{aas}/submodels/{sm}/submodel-elements/{path}/$reference", c => c.GetSubmodelElementReferenceByAasIdAsync("aas", "sm", "path", Ct, Level.core), Content.Reference, new GetSubmodelElementByAasRequest("aas", "sm", "path", Level.core, null) },
-        { "/shells/{aas}/submodels/{sm}/submodel-elements/{path}/$path", c => c.GetSubmodelElementPathByAasIdAsync("aas", "sm", "path", Ct, Level.core), Content.Path, new GetSubmodelElementByAasRequest("aas", "sm", "path", Level.core, null) }
+        { "/shells/{aas}/submodels/{sm}/submodel-elements/{path}/$metadata", c => c.GetSubmodelElementMetadataByAasIdAsync("aas", "sm", "path", null, null, Ct), Content.Metadata, new GetSubmodelElementByAasRequest("aas", "sm", "path", null, null) },
+        { "/shells/{aas}/submodels/{sm}/submodel-elements/{path}/$value", c => c.GetSubmodelElementValueOnlyByAasIdAsync("aas", "sm", "path", Level.core, Extent.withBlobValue, Ct), Content.Value, new GetSubmodelElementByAasRequest("aas", "sm", "path", Level.core, Extent.withBlobValue) },
+        { "/shells/{aas}/submodels/{sm}/submodel-elements/{path}/$reference", c => c.GetSubmodelElementReferenceByAasIdAsync("aas", "sm", "path", Level.core, Ct), Content.Reference, new GetSubmodelElementByAasRequest("aas", "sm", "path", Level.core, null) },
+        { "/shells/{aas}/submodels/{sm}/submodel-elements/{path}/$path", c => c.GetSubmodelElementPathByAasIdAsync("aas", "sm", "path", Level.core, Ct), Content.Path, new GetSubmodelElementByAasRequest("aas", "sm", "path", Level.core, null) }
     };
 
     [Theory]
@@ -63,7 +63,7 @@ public class AasRepositoryContentModifierControllerTests
         var paged = new PagedContentDto { Result = new JsonArray() };
         _ = _handler.GetShellReferencesAsync(Arg.Is<GetShellsByAssetIdsRequest>(r => r.AssetIds!.SequenceEqual(new[] { "a" }) && r.IdShort == "short" && r.Limit == 7 && r.Cursor == "cur"), Arg.Any<CancellationToken>()).Returns(paged);
 
-        var result = await _sut.GetShellsReferenceAsync(["a"], "short", "cur", Ct, 7);
+        var result = await _sut.GetShellsReferenceAsync(["a"], "short", 7, "cur", Ct);
 
         Assert.Same(paged, Assert.IsType<OkObjectResult>(result.Result).Value);
     }
@@ -84,7 +84,7 @@ public class AasRepositoryContentModifierControllerTests
     {
         _ = _handler.GetSubmodelElementContentByAasIdAsync(Arg.Any<GetSubmodelElementByAasRequest>(), Arg.Any<Content>(), Arg.Any<CancellationToken>()).Returns((JsonNode?)null);
 
-        var result = await _sut.GetSubmodelElementValueOnlyByAasIdAsync("aas", "sm", "path", Ct);
+        var result = await _sut.GetSubmodelElementValueOnlyByAasIdAsync("aas", "sm", "path", cancellationToken: Ct);
 
         Assert.Null(Assert.IsType<JsonResult>(result).Value);
     }

@@ -9,6 +9,8 @@ using AAS.TwinEngine.DataEngine.DomainModel.SubmodelRepository;
 
 using AasCore.Aas3_1;
 
+using Microsoft.AspNetCore.WebUtilities;
+
 namespace AAS.TwinEngine.DataEngine.ApplicationLogic.Services.SubmodelRepository;
 
 public partial class SubmodelTemplateService(
@@ -130,10 +132,21 @@ public partial class SubmodelTemplateService(
 
     public async Task<string?> GetFilteredSubmodelTemplateIdAsync(string semanticId, CancellationToken cancellationToken)
     {
+        if (!IsBase64UrlEncoded(semanticId))
+        {
+            logger.LogWarning("The requested semanticId is not Base64URL-encoded, so no submodel template can match it.");
+            return null;
+        }
+
         try
         {
             var submodelTemplate = await _templateProvider.GetFilteredSubmodelTemplateBySemanticIdAsync(semanticId, cancellationToken).ConfigureAwait(false);
             return submodelTemplate?.Id;
+        }
+        catch (ResourceNotFoundException ex)
+        {
+            logger.LogWarning(ex, "No submodel template found for the requested semanticId.");
+            return null;
         }
         catch (ResponseParsingException ex)
         {
@@ -279,6 +292,20 @@ public partial class SubmodelTemplateService(
         if (string.IsNullOrWhiteSpace(submodelId))
         {
             throw new InternalDataProcessingException();
+        }
+    }
+
+    // The template repository expects semanticIds UTF8-BASE64-URL-encoded, as defined by IDTA-01002.
+    private static bool IsBase64UrlEncoded(string value)
+    {
+        try
+        {
+            _ = WebEncoders.Base64UrlDecode(value);
+            return true;
+        }
+        catch (FormatException)
+        {
+            return false;
         }
     }
 

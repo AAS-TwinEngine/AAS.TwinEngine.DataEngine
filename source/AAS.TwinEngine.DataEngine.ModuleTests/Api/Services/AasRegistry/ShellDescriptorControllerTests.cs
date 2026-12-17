@@ -649,6 +649,25 @@ public abstract class ShellDescriptorControllerTests : IDisposable
     }
 
     [Fact]
+    public async Task GetAllSubmodelDescriptorsByAasIdAsync_WhenAasIdentifierIsUnknown_Returns404WithResultAsync()
+    {
+        // Arrange: the identifier matches the catch-all template pattern, but no product ID can be extracted from it.
+        const string UnknownAasIdentifier = "aHR0cHM6Ly9leGFtcGxlLmNvbS9pZHMvYWFz";
+        _ = _mockTemplateProvider.GetSubmodelRefByIdAsync(Arg.Any<string>(), Arg.Any<CancellationToken>())
+            .Returns(_ => [new Reference(ReferenceTypes.ModelReference, [new Key(KeyTypes.Submodel, "Nameplate")], null)]);
+
+        // Act
+        var response = await _client.GetAsync($"/shell-descriptors/{UnknownAasIdentifier}/submodel-descriptors");
+
+        // Assert
+        Assert.Equal(HttpStatusCode.NotFound, response.StatusCode);
+        var json = await response.Content.ReadFromJsonAsync<JsonObject>();
+        var message = Assert.Single(json!["messages"]!.AsArray())!;
+        Assert.Equal("404", message["code"]!.GetValue<string>());
+        Assert.Equal("Error", message["messageType"]!.GetValue<string>());
+    }
+
+    [Fact]
     public async Task GetSubmodelDescriptorByAasIdAsync_ReturnsOkAsync()
     {
         // Arrange

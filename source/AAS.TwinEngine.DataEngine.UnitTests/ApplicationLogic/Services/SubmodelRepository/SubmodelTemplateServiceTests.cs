@@ -600,7 +600,7 @@ public class SubmodelTemplateServiceTests
     [Fact]
     public async Task GetFilteredSubmodelTemplateIdAsync_ReturnsSubmodelId_WhenTemplateFound()
     {
-        const string SemanticId = "https://example.com/semanticId";
+        const string SemanticId = "aHR0cHM6Ly9leGFtcGxlLmNvbS9zZW1hbnRpY0lk"; // https://example.com/semanticId
         var submodelTemplate = Substitute.For<ISubmodel>();
         submodelTemplate.Id.Returns(SubmodelId);
         _templateProvider
@@ -615,7 +615,7 @@ public class SubmodelTemplateServiceTests
     [Fact]
     public async Task GetFilteredSubmodelTemplateIdAsync_ReturnsNull_WhenNoTemplateFound()
     {
-        const string SemanticId = "https://example.com/unknownSemanticId";
+        const string SemanticId = "aHR0cHM6Ly9leGFtcGxlLmNvbS91bmtub3duU2VtYW50aWNJZA"; // https://example.com/unknownSemanticId
         _templateProvider
             .GetFilteredSubmodelTemplateBySemanticIdAsync(SemanticId, Arg.Any<CancellationToken>())
             .Returns((ISubmodel?)null);
@@ -628,7 +628,7 @@ public class SubmodelTemplateServiceTests
     [Fact]
     public async Task GetFilteredSubmodelTemplateIdAsync_ThrowsInternalDataProcessingException_WhenResponseParsingFails()
     {
-        const string SemanticId = "https://example.com/semanticId";
+        const string SemanticId = "aHR0cHM6Ly9leGFtcGxlLmNvbS9zZW1hbnRpY0lk"; // https://example.com/semanticId
         _templateProvider
             .GetFilteredSubmodelTemplateBySemanticIdAsync(SemanticId, Arg.Any<CancellationToken>())
             .ThrowsAsync(new ResponseParsingException());
@@ -640,7 +640,7 @@ public class SubmodelTemplateServiceTests
     [Fact]
     public async Task GetFilteredSubmodelTemplateIdAsync_ThrowsTemplateRequestFailedException_WhenRequestTimesOut()
     {
-        const string SemanticId = "https://example.com/semanticId";
+        const string SemanticId = "aHR0cHM6Ly9leGFtcGxlLmNvbS9zZW1hbnRpY0lk"; // https://example.com/semanticId
         _templateProvider
             .GetFilteredSubmodelTemplateBySemanticIdAsync(SemanticId, Arg.Any<CancellationToken>())
             .ThrowsAsync(new RequestTimeoutException());
@@ -652,12 +652,49 @@ public class SubmodelTemplateServiceTests
     [Fact]
     public async Task GetFilteredSubmodelTemplateIdAsync_ThrowsRepositoryNotAvailableException_WhenServiceUnavailable()
     {
-        const string SemanticId = "https://example.com/semanticId";
+        const string SemanticId = "aHR0cHM6Ly9leGFtcGxlLmNvbS9zZW1hbnRpY0lk"; // https://example.com/semanticId
         _templateProvider
             .GetFilteredSubmodelTemplateBySemanticIdAsync(SemanticId, Arg.Any<CancellationToken>())
             .ThrowsAsync(new ServiceUnavailableException("down"));
 
         await Assert.ThrowsAsync<RepositoryNotAvailableException>(() =>
+            _sut.GetFilteredSubmodelTemplateIdAsync(SemanticId, CancellationToken.None));
+    }
+
+    [Theory]
+    [InlineData("urn:nomatch")]
+    [InlineData("https://example.com/semanticId")]
+    public async Task GetFilteredSubmodelTemplateIdAsync_ReturnsNullWithoutQueryingRepository_WhenSemanticIdIsNotBase64UrlEncoded(string semanticId)
+    {
+        var result = await _sut.GetFilteredSubmodelTemplateIdAsync(semanticId, CancellationToken.None);
+
+        Assert.Null(result);
+        await _templateProvider.DidNotReceiveWithAnyArgs().GetFilteredSubmodelTemplateBySemanticIdAsync(default!, default);
+    }
+
+    [Theory]
+    [InlineData("dXJuOm5vbWF0Y2g")]
+    [InlineData("dXJuOm5vbWF0Y2g=")]
+    public async Task GetFilteredSubmodelTemplateIdAsync_ReturnsNull_WhenRepositoryReturnsNotFound(string semanticId)
+    {
+        _templateProvider
+            .GetFilteredSubmodelTemplateBySemanticIdAsync(semanticId, Arg.Any<CancellationToken>())
+            .ThrowsAsync(new ResourceNotFoundException());
+
+        var result = await _sut.GetFilteredSubmodelTemplateIdAsync(semanticId, CancellationToken.None);
+
+        Assert.Null(result);
+    }
+
+    [Fact]
+    public async Task GetFilteredSubmodelTemplateIdAsync_PropagatesUpstreamFailure_WhenRepositoryFailsUnexpectedly()
+    {
+        const string SemanticId = "dXJuOm5vbWF0Y2g";
+        _templateProvider
+            .GetFilteredSubmodelTemplateBySemanticIdAsync(SemanticId, Arg.Any<CancellationToken>())
+            .ThrowsAsync(new ValidationFailedException());
+
+        await Assert.ThrowsAsync<ValidationFailedException>(() =>
             _sut.GetFilteredSubmodelTemplateIdAsync(SemanticId, CancellationToken.None));
     }
 

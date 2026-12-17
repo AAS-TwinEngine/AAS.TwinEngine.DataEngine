@@ -96,7 +96,12 @@ public class SubmodelRepositoryService(
 
                 if (filteredTemplateId is null)
                 {
-                    throw new SubmodelNotFoundException();
+                    logger.LogInformation("No submodel template matches the requested semanticId. Returning an empty page.");
+                    return new SubmodelList
+                    {
+                        PagingMetaData = new PagingMetaData(),
+                        Result = []
+                    };
                 }
             }
 
@@ -232,7 +237,7 @@ public class SubmodelRepositoryService(
 
             return [.. results.Where(result => result.IsValid).Select(result => result.Id)];
         }
-        catch (ResourceNotFoundException ex)
+        catch (Exception ex) when (ex is ResourceNotFoundException or ShellNotFoundException)
         {
             logger.LogWarning(ex, "Could not retrieve submodel refs for shell {ShellId}. Skipping shell.", shellId);
 
