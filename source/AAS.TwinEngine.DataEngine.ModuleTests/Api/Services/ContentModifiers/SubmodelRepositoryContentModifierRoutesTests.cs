@@ -273,6 +273,49 @@ public class SubmodelRepositoryContentModifierRoutesTests : IClassFixture<Submod
         Assert.Equal(HttpStatusCode.NotFound, response.StatusCode);
     }
 
+    [Theory]
+    [InlineData("StartMotor", "Operation")]
+    [InlineData("MotorControl", "Capability")]
+    public async Task GetSubmodelElementMetadata_OnOperationOrCapability_Returns400WithResultAsync(string idShort, string modelType)
+    {
+        ISubmodelElement element = modelType == "Operation" ? new Operation(idShort: idShort) : new Capability(idShort: idShort);
+        _ = _service.GetSubmodelElementAsync(ContentModifierTestData.SubmodelId, idShort, Arg.Any<SubmodelQueryOptions?>(), Arg.Any<CancellationToken>())
+            .Returns(_ => element);
+
+        var response = await _client.GetAsync(new Uri($"{SubmodelRoute}/submodel-elements/{idShort}/$metadata", UriKind.Relative));
+
+        Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+        var message = Assert.Single(JsonNode.Parse(await response.Content.ReadAsStringAsync())!["messages"]!.AsArray())!;
+        Assert.Equal($"Content=Metadata is not supported for submodel elements of type {modelType}.", message["text"]!.GetValue<string>());
+    }
+
+    [Fact]
+    public async Task GetSubmodelElementsMetadata_WithOperationAndCapability_ReturnsTheirMetadataAsync()
+    {
+        _ = _service.GetAllSubmodelElementsAsync(ContentModifierTestData.SubmodelId, Arg.Any<SubmodelQueryOptions?>(), Arg.Any<int>(), Arg.Any<string?>(), Arg.Any<CancellationToken>())
+            .Returns(_ => new SubmodelElementsPage { Result = [new Operation(idShort: "StartMotor"), new Capability(idShort: "MotorControl")] });
+
+        var response = await _client.GetAsync(new Uri($"{SubmodelRoute}/submodel-elements/$metadata", UriKind.Relative));
+
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        var result = JsonNode.Parse(await response.Content.ReadAsStringAsync())!["result"]!.AsArray();
+        Assert.Equal(["Operation", "Capability"], result.Select(element => element!["modelType"]!.GetValue<string>()));
+    }
+
+    [Theory]
+    [InlineData("StartMotor", "Operation")]
+    [InlineData("MotorControl", "Capability")]
+    public async Task GetSubmodelElementReference_OnOperationOrCapability_StillReturnsOkAsync(string idShort, string modelType)
+    {
+        var keyType = modelType == "Operation" ? KeyTypes.Operation : KeyTypes.Capability;
+        _ = _service.GetSubmodelElementReferenceAsync(ContentModifierTestData.SubmodelId, idShort, Arg.Any<SubmodelQueryOptions?>(), Arg.Any<CancellationToken>())
+            .Returns(_ => new Reference(ReferenceTypes.ModelReference, [new Key(KeyTypes.Submodel, ContentModifierTestData.SubmodelId), new Key(keyType, idShort)]));
+
+        var response = await _client.GetAsync(new Uri($"{SubmodelRoute}/submodel-elements/{idShort}/$reference", UriKind.Relative));
+
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+    }
+
     [Fact]
     public async Task BaseRoutes_StillReturnNormalSerializationAsync()
     {
