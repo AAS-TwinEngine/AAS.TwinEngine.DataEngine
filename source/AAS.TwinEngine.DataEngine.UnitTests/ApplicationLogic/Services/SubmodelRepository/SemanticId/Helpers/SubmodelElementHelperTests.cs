@@ -192,7 +192,7 @@ public class SubmodelElementHelperTests
             value: [new Property(idShort: "Item0", valueType: DataTypeDefXsd.String)]
         );
 
-        Throws<InternalDataProcessingException>(() => _sut.GetElementByIdShort([list], "MyList[0][0]"));
+        Throws<SubmodelElementNotFoundException>(() => _sut.GetElementByIdShort([list], "MyList[0][0]"));
     }
 
     [Fact]
