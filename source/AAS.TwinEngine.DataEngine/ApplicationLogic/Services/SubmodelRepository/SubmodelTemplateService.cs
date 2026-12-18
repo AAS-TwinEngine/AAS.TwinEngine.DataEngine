@@ -248,7 +248,7 @@ public partial class SubmodelTemplateService(
     {
         if (index < 0)
         {
-            throw new InternalDataProcessingException();
+            throw new SubmodelElementNotFoundException();
         }
 
         if (list.TypeValueListElement is AasSubmodelElements.SubmodelElementCollection or AasSubmodelElements.SubmodelElementList && list.Value?.Count == 1)
@@ -261,7 +261,7 @@ public partial class SubmodelTemplateService(
 
         if (index >= list.Value?.Count)
         {
-            throw new InternalDataProcessingException();
+            throw new SubmodelElementNotFoundException();
         }
 
         return list.Value?[index];

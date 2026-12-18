@@ -223,7 +223,7 @@ public class SubmodelElementHelperTests
         );
         var elements = new List<ISubmodelElement> { list };
 
-        Throws<InternalDataProcessingException>(() => _sut.GetElementFromListByIndex(elements, "TestList", 5));
+        Throws<SubmodelElementNotFoundException>(() => _sut.GetElementFromListByIndex(elements, "TestList", 5));
     }
 
     [Fact]
@@ -234,7 +234,7 @@ public class SubmodelElementHelperTests
             new Property(idShort: "NotAList", valueType: DataTypeDefXsd.String),
         };
 
-        Throws<InternalDataProcessingException>(() => _sut.GetElementFromListByIndex(elements, "NotAList", 0));
+        Throws<SubmodelElementNotFoundException>(() => _sut.GetElementFromListByIndex(elements, "NotAList", 0));
     }
 
     [Fact]

@@ -61,17 +61,17 @@ public class SemanticTreeExtractor(
             var isLastSegment = index == idShortPathSegments.Length - 1;
 
             var matchedElement = elementHelper.GetElementByIdShort(currentSubmodelElements, currentIdShort)
-                                 ?? throw new InternalDataProcessingException();
+                                 ?? throw new SubmodelElementNotFoundException();
             if (isLastSegment)
             {
                 return matchedElement;
             }
 
             currentSubmodelElements = elementHelper.GetChildElements(matchedElement) as List<ISubmodelElement>
-                                      ?? throw new InternalDataProcessingException();
+                                      ?? throw new SubmodelElementNotFoundException();
         }
 
-        throw new InternalDataProcessingException();
+        throw new SubmodelElementNotFoundException();
     }
 
     public SemanticTreeNode? ExtractElement(ISubmodelElement element)

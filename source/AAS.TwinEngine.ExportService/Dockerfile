@@ -1,6 +1,6 @@
-FROM mcr.microsoft.com/dotnet/sdk:11.0.100@sha256:2794448a07118a6eaf00f29ab5d2bf44928517ce5ff86505a63a69230374f599 AS build
+FROM mcr.microsoft.com/dotnet/sdk:11.0.100@sha256:df45bb838cf806ad4436aac1bf2246187824dd6b87c7c6d08b35238a33a57112 AS build
 # Install CycloneDX SBOM Generator Package
-RUN dotnet tool install --global CycloneDX --version 5.5.0
+RUN dotnet tool install --global CycloneDX --version 6.3.2
 ENV PATH="$PATH:/root/.dotnet/tools"
 # Build application
 ARG BUILD_CONFIGURATION=Release
@@ -26,7 +26,9 @@ COPY --from=build /App/sbom/bom.xml /sbom_application.cyclonedx.xml
 
 # Create final image containing application
 FROM mcr.microsoft.com/dotnet/aspnet:11.0.0-alpine3.24@sha256:d39b72ad1534fa0faf52b488bffb0762df7ba269d120f0338713d4dda2a41bf5
-RUN apk add --no-cache tzdata
+# Install time zone data and pull patched Alpine packages (e.g. OpenSSL, BusyBox) until they are included in the base image
+RUN apk add --no-cache tzdata \
+    && apk upgrade --no-cache
 USER app
 WORKDIR /App
 COPY --from=build /App/out .
