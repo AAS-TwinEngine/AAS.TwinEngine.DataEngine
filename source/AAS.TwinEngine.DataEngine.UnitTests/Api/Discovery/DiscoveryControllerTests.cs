@@ -41,7 +41,7 @@ public class DiscoveryControllerTests
         _ = _handler.SearchShellsByAssetLinkAsync(Arg.Any<SearchShellsByAssetLinkRequest>(), Arg.Any<CancellationToken>())
             .Returns(expectedResponse);
 
-        var result = await _sut.SearchShellsByAssetLinkAsync(assetLinks, null, CancellationToken.None);
+        var result = await _sut.SearchShellsByAssetLinkAsync(assetLinks, cursor: null, cancellationToken: CancellationToken.None);
 
         var okResult = Assert.IsType<OkObjectResult>(result.Result);
         var response = Assert.IsType<ShellsByAssetLinkResponseDto>(okResult.Value);
@@ -66,7 +66,7 @@ public class DiscoveryControllerTests
         _ = _handler.SearchShellsByAssetLinkAsync(request, Arg.Any<CancellationToken>())
             .Returns(expectedResponse);
 
-        var result = await _sut.SearchShellsByAssetLinkAsync(assetLinks, "cursor123", CancellationToken.None, 10);
+        var result = await _sut.SearchShellsByAssetLinkAsync(assetLinks, 10, "cursor123", CancellationToken.None);
 
         var okResult = Assert.IsType<OkObjectResult>(result.Result);
         Assert.NotNull(okResult.Value);

@@ -138,7 +138,7 @@ public abstract class AasRepositoryControllerTests : IDisposable
     }
 
     [Fact]
-    public async Task GetShellByIdAsync_ReturnsInternalServerErrorAsync_WhenErrorWhileExtractionOfProductIdAsync()
+    public async Task GetShellByIdAsync_WhenProductIdCannotBeExtractedFromUnknownIdentifier_Returns404WithResultAsync()
     {
         // Arrange
         const string AasIdentifier = "aHR0cHM6Ly9leGFtcGxlLmNvbS9pZHMvYWFz";
@@ -164,7 +164,7 @@ public abstract class AasRepositoryControllerTests : IDisposable
         var response = await _client.GetAsync($"/shells/{AasIdentifier}");
 
         // Assert
-        Assert.Equal(HttpStatusCode.InternalServerError, response.StatusCode);
+        await AssertErrorResultAsync(response, HttpStatusCode.NotFound);
     }
 
     [Fact]
@@ -283,6 +283,17 @@ public abstract class AasRepositoryControllerTests : IDisposable
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
         var json = await response.Content.ReadFromJsonAsync<JsonObject>();
         Assert.NotNull(json);
+    }
+
+    [Fact]
+    public async Task GetSubmodelRefByIdAsync_WhenAasIdentifierIsUnknown_Returns404WithResultAsync()
+    {
+        const string UnknownAasIdentifier = "aHR0cHM6Ly9leGFtcGxlLmNvbS9pZHMvYWFz";
+        _ = _mockTemplateProvider.GetSubmodelRefByIdAsync(Arg.Any<string>(), Arg.Any<CancellationToken>()).Returns(TestData.CreateSubmodelRefs());
+
+        var response = await _client.GetAsync($"/shells/{UnknownAasIdentifier}/submodel-refs");
+
+        await AssertErrorResultAsync(response, HttpStatusCode.NotFound);
     }
 
     [Fact]
@@ -795,6 +806,15 @@ public abstract class AasRepositoryControllerTests : IDisposable
         Assert.Equal(fileBytes, body);
         Assert.Contains("logo.png", response.Content.Headers.ContentDisposition?.ToString(), StringComparison.Ordinal);
         await _mockSubmodelRepositoryService.Received(1).GetFileAttachmentAsync(requestedSubmodelId, idShortPath, Arg.Any<CancellationToken>());
+    }
+
+    private static async Task AssertErrorResultAsync(HttpResponseMessage response, HttpStatusCode expectedStatusCode)
+    {
+        Assert.Equal(expectedStatusCode, response.StatusCode);
+        var body = await response.Content.ReadFromJsonAsync<JsonObject>();
+        var message = Assert.Single(body!["messages"]!.AsArray())!;
+        Assert.Equal(((int)expectedStatusCode).ToString(System.Globalization.CultureInfo.InvariantCulture), message["code"]!.GetValue<string>());
+        Assert.Equal("Error", message["messageType"]!.GetValue<string>());
     }
 
     private static string EncodeBase64Url(string plainText)

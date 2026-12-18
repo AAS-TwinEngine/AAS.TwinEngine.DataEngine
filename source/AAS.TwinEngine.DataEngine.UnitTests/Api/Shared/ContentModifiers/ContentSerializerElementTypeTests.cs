@@ -1,6 +1,7 @@
 using System.Text.Json.Nodes;
 
 using AAS.TwinEngine.DataEngine.Api.Shared.ContentModifiers;
+using AAS.TwinEngine.DataEngine.ApplicationLogic.Exceptions.Application;
 using AAS.TwinEngine.DataEngine.ApplicationLogic.Extensions;
 
 using AasCore.Aas3_1;
@@ -181,17 +182,38 @@ public class ContentSerializerElementTypeTests
     }
 
     [Fact]
-    public void SerializeSubmodelElement_WithMetadataOnOperation_KeepsAllFields()
+    public void SerializeSubmodelElement_WithMetadataOnOperation_ThrowsInvalidUserInputException()
     {
         var operation = new Operation(idShort: "Op", category: "PARAMETER");
 
-        var result = ContentSerializer.SerializeSubmodelElement(operation, Content.Metadata, "Op")!.AsObject();
+        var ex = Assert.Throws<InvalidUserInputException>(() => ContentSerializer.SerializeSubmodelElement(operation, Content.Metadata, "Op"));
 
-        Assert.Equal("PARAMETER", result["category"]!.GetValue<string>());
+        Assert.Equal("Content=Metadata is not supported for submodel elements of type Operation.", ex.Message);
     }
 
     [Fact]
-    public void SerializeSubmodelElement_WithMetadataOnOperationWithPopulatedVariables_KeepsSignatureWithoutValues()
+    public void SerializeSubmodelElement_WithMetadataOnCapability_ThrowsInvalidUserInputException()
+    {
+        var capability = new Capability(idShort: "Cap");
+
+        var ex = Assert.Throws<InvalidUserInputException>(() => ContentSerializer.SerializeSubmodelElement(capability, Content.Metadata, "Cap"));
+
+        Assert.Equal("Content=Metadata is not supported for submodel elements of type Capability.", ex.Message);
+    }
+
+    [Fact]
+    public void SerializeSubmodelElements_WithMetadata_IncludesOperationAndCapability()
+    {
+        List<ISubmodelElement> elements = [new Operation(idShort: "Op", category: "PARAMETER"), new Capability(idShort: "Cap")];
+
+        var result = ContentSerializer.SerializeSubmodelElements(elements, Content.Metadata, "sm").AsArray();
+
+        Assert.Equal(["Operation", "Capability"], result.Select(e => e!["modelType"]!.GetValue<string>()));
+        Assert.Equal("PARAMETER", result[0]!["category"]!.GetValue<string>());
+    }
+
+    [Fact]
+    public void SerializeSubmodelElements_WithMetadataOnOperationWithPopulatedVariables_KeepsSignatureWithoutValues()
     {
         var operation = new Operation(
             idShort: "Op",
@@ -199,7 +221,7 @@ public class ContentSerializerElementTypeTests
             outputVariables: [new OperationVariable(new SubmodelElementCollection(idShort: "Out", value: [new Property(DataTypeDefXsd.String, idShort: "Child", value: "c")]))],
             inoutputVariables: [new OperationVariable(new Range(DataTypeDefXsd.Int, idShort: "InOut", min: "1", max: "9"))]);
 
-        var result = ContentSerializer.SerializeSubmodelElement(operation, Content.Metadata, "Op")!.AsObject();
+        var result = ContentSerializer.SerializeSubmodelElements([operation], Content.Metadata, "sm").AsArray()[0]!.AsObject();
 
         AssertJson("""{ "idShort": "In", "valueType": "xs:int", "modelType": "Property" }""", result["inputVariables"]![0]!["value"]);
         AssertJson("""{ "idShort": "Out", "modelType": "SubmodelElementCollection" }""", result["outputVariables"]![0]!["value"]);

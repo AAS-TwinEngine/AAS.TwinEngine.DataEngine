@@ -1,4 +1,5 @@
 ﻿using AAS.TwinEngine.DataEngine.ApplicationLogic.Exceptions.Application;
+using AAS.TwinEngine.DataEngine.ApplicationLogic.Exceptions.Base;
 using AAS.TwinEngine.DataEngine.ApplicationLogic.Exceptions.Infrastructure;
 using AAS.TwinEngine.DataEngine.ApplicationLogic.Services.AasEnvironment.Providers;
 using AAS.TwinEngine.DataEngine.ServiceConfiguration.Config;
@@ -32,7 +33,7 @@ public class AasRepositoryTemplateService(
         catch (ResourceNotFoundException ex)
         {
             logger.LogError(ex, "No product ID found for AAS identifier {AasIdentifier}", aasIdentifier);
-            throw new InternalDataProcessingException();
+            throw new ShellNotFoundException(ex, aasIdentifier);
         }
 
         foreach (var key in from submodel in shellTemplate?.Submodels
@@ -63,7 +64,12 @@ public class AasRepositoryTemplateService(
 
             return submodelRefList!;
         }
-        catch (Exception ex)
+        catch (Exception ex) when (ex is ResourceNotFoundException or NotFoundException)
+        {
+            logger.LogError(ex, "No submodel references found for AAS identifier {AasIdentifier}", aasIdentifier);
+            throw new ShellNotFoundException(ex, aasIdentifier);
+        }
+        catch (Exception ex) when (ex is not (InternalServerException or ServiceUnavailableException or OperationCanceledException))
         {
             throw new InternalDataProcessingException(ex);
         }
