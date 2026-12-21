@@ -413,11 +413,11 @@ services:
       - ExportService__Sources__Submodels__HealthEndpoint=/healthz
       - ExportService__Sources__Submodels__Limit=250
       - ExportService__Sources__Submodels__Enabled=true
-      - ExportService__Sources__ConceptDescriptions__BaseUrl=http://source-registry-repository:8080
+      - ExportService__Sources__ConceptDescriptions__BaseUrl=http://source-registry-repository:8082
       - ExportService__Sources__ConceptDescriptions__Path=/concept-descriptions
-      - ExportService__Sources__ConceptDescriptions__HealthEndpoint=/healthz
+      - ExportService__Sources__ConceptDescriptions__HealthEndpoint=/health
       - ExportService__Sources__ConceptDescriptions__Limit=250
-      - ExportService__Sources__ConceptDescriptions__Enabled=false
+      - ExportService__Sources__ConceptDescriptions__Enabled=true
       # Targets — write to the independent target environment, which also contains
       # a target-only shell/submodel pair not owned by the exporter.
       - ExportService__Targets__ShellDescriptors__BaseUrl=http://target-registry-repository:8082
