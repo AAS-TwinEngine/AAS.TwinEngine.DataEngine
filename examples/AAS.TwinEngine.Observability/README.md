@@ -74,8 +74,8 @@ Inside the Compose network, PostgreSQL is available at host `postgres`, port `54
 | `nginx`                        | `nginx:1.31.6`                                     | API gateway and UI proxy                             |
 | `twinengine-dataengine`        | Local build or GHCR image                          | TwinEngine DataEngine with OpenTelemetry export      |
 | `dpp-plugin`                   | Local build or GHCR image                          | dpp plugin with OpenTelemetry export |
-| `template-repository-registry` | `eclipsebasyx/aasenvironment-go:1.0.12`            | Go AAS environment and repositories                  |
-| `basyx_configuration`          | `eclipsebasyx/basyxconfigurationservice-go:1.0.12` | Go database configuration initialization             |
+| `template-repository-registry` | `eclipsebasyx/aasenvironment-go:1.1.7`            | Go AAS environment and repositories                  |
+| `basyx_configuration`          | `eclipsebasyx/basyxconfigurationservice-go:1.1.7` | Go database configuration initialization             |
 | `postgres`                     | `postgres:16-alpine`                               | Plugin and AAS environment persistence               |
 | `aas-web-ui`                   | `eclipsebasyx/aas-gui:v2-260801`                   | AAS web UI                                           |
 | `otel-lgtm`                    | `grafana/otel-lgtm:0.29.0`                         | Grafana, Prometheus, and OTLP backends               |
@@ -83,7 +83,7 @@ Inside the Compose network, PostgreSQL is available at host `postgres`, port `54
 | `docker-resource-exporter`     | Local build                                        | Docker resource metrics exporter                     |
 | `pgadmin`                      | `dpage/pgadmin4:9.16`                              | PostgreSQL administration                            |
 
-The Go configuration service version `1.0.12` requires PostgreSQL 16 or newer. The Compose file uses PostgreSQL 16 accordingly.
+The Go configuration service version `1.1.7` requires PostgreSQL 16 or newer. The Compose file uses PostgreSQL 16 accordingly.
 
 ## Database Bulk Loader
 
