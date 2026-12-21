@@ -39,7 +39,370 @@ public class PhaseExecutorTests
     }
 
     private PhaseExecutor CreateSut() =>
-        new(_sourceReader, _targetWriter, _stateStore, _decisionMaker, Options.Create(_config), _logger);
+        new(_sourceReader, _targetWriter, _stateStore, _decisionMaker, Options.Create(_config), _logger, new ExportRunProgress());
+
+    [Theory]
+    [InlineData(false, "Forward")]
+    [InlineData(true, "Deletion")]
+    public async Task ExecuteAsync_WhenPhaseCompletes_LogsDurationIncludingStateLoadAndWork(bool deletionsOnly, string phase)
+    {
+        const EntityKind kind = EntityKind.Submodel;
+        var source = new SourceEntity("id-1", "{\"id\":\"id-1\"}");
+        var managed = new ExportedEntity(kind, source.Identifier, DateTimeOffset.UtcNow, DateTimeOffset.UtcNow);
+        _sourceReader.ReadAllAsync(kind, Arg.Any<CancellationToken>())
+            .Returns(deletionsOnly ? Array.Empty<SourceEntity>() : new[] { source });
+        _stateStore.LoadAsync(kind, Arg.Any<CancellationToken>()).Returns(async _ =>
+        {
+            await Task.Delay(50);
+            IReadOnlyList<ExportedEntity> state = deletionsOnly ? new[] { managed } : Array.Empty<ExportedEntity>();
+            return state;
+        });
+        _decisionMaker.Decide(kind, Arg.Any<IReadOnlyList<SourceEntity>>(), Arg.Any<IReadOnlyList<ExportedEntity>>())
+            .Returns(new[] { new CrudDecision(deletionsOnly ? ExportOperation.Delete : ExportOperation.Create, kind, source.Identifier, deletionsOnly ? null : source) });
+        _targetWriter.CreateAsync(kind, source, Arg.Any<CancellationToken>())
+            .Returns(async _ => await Task.Delay(50));
+        _sourceReader.GetByIdAsync(kind, source.Identifier, Arg.Any<CancellationToken>())
+            .Returns(async _ =>
+            {
+                await Task.Delay(50);
+                return (SourceEntity?)null;
+            });
+
+        var result = deletionsOnly
+            ? await CreateSut().ExecuteDeletionsAsync(kind, CancellationToken.None)
+            : await CreateSut().ExecuteAsync(kind, CancellationToken.None);
+
+        Assert.Equal(0, result.Failed);
+        var summary = Assert.Single(LogStates(), state => Has(state, "Phase", phase) && Has(state, "EntityKind", kind) &&
+            state.Any(property => property.Key == "Failed") && !state.Any(property => property.Key == "BatchNumber"));
+        var duration = Assert.Single(summary, property => property.Key == "DurationSeconds").Value;
+        Assert.True(Assert.IsType<double>(duration) >= 0.09);
+    }
+
+    [Theory]
+    [InlineData(false, "Forward")]
+    [InlineData(true, "Deletion")]
+    public async Task ExecuteAsync_WhenPhaseFails_LogsElapsedTimeAndPropagatesFailure(bool deletionsOnly, string phase)
+    {
+        _stateStore.LoadAsync(EntityKind.Submodel, Arg.Any<CancellationToken>())
+            .ThrowsAsync(new SourceUnavailableException("state load failed"));
+
+        await Assert.ThrowsAsync<SourceUnavailableException>(() => deletionsOnly
+            ? CreateSut().ExecuteDeletionsAsync(EntityKind.Submodel, CancellationToken.None)
+            : CreateSut().ExecuteAsync(EntityKind.Submodel, CancellationToken.None));
+
+        var log = Assert.Single(LogStates(), state => Has(state, "Phase", phase) && Has(state, "EntityKind", EntityKind.Submodel) &&
+            Has(state, "FailureStep", "StateStoreRead") && state.Any(property => property.Key == "DurationSeconds"));
+        Assert.True(Assert.IsType<double>(Assert.Single(log, property => property.Key == "DurationSeconds").Value) >= 0);
+    }
+
+    [Fact]
+    public async Task ExecuteAsync_WhenPhaseIsCancelled_LogsElapsedTimeAndPropagatesCancellation()
+    {
+        _stateStore.LoadAsync(EntityKind.Submodel, Arg.Any<CancellationToken>())
+            .ThrowsAsync(new OperationCanceledException());
+
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => CreateSut().ExecuteAsync(EntityKind.Submodel, CancellationToken.None));
+
+        Assert.Contains(LogStates(), state => Has(state, "Phase", "Forward") && Has(state, "EntityKind", EntityKind.Submodel) &&
+            state.Any(property => property.Key == "DurationSeconds") &&
+            state.Any(property => property.Key == "{OriginalFormat}" && property.Value?.ToString()?.Contains("cancelled", StringComparison.Ordinal) == true));
+    }
+
+    [Theory]
+    [InlineData("State", "Forward", null)]
+    [InlineData("Fetch", "Forward", 1)]
+    [InlineData("Write", "Forward", 1)]
+    [InlineData("Verification", "Deletion", null)]
+    public async Task ExecuteAsync_WhenCancelled_RetainsActivePhaseAndAccurateBatch(string step, string phase, int? batch)
+    {
+        const EntityKind kind = EntityKind.Shell;
+        using var cts = new CancellationTokenSource();
+        var progress = new ExportRunProgress();
+        var first = new SourceEntity("first", "{\"id\":\"first\"}");
+        var second = new SourceEntity("second", "{\"id\":\"second\"}");
+        var managed = new ExportedEntity(kind, first.Identifier, DateTimeOffset.UtcNow, DateTimeOffset.UtcNow);
+        _config.Performance.MaxDegreeOfParallelism = 1;
+        _stateStore.LoadAsync(kind, Arg.Any<CancellationToken>())
+            .Returns(step == "Verification" ? new[] { managed } : Array.Empty<ExportedEntity>());
+        _sourceReader.ReadAllAsync(kind, Arg.Any<CancellationToken>())
+            .Returns(step == "Verification" ? Array.Empty<SourceEntity>() : new[] { first, second });
+
+        if (step == "State")
+        {
+            _stateStore.LoadAsync(kind, Arg.Any<CancellationToken>()).Returns<Task<IReadOnlyList<ExportedEntity>>>(_ =>
+            {
+                cts.Cancel();
+                throw new OperationCanceledException(cts.Token);
+            });
+        }
+        else if (step == "Fetch")
+        {
+            _sourceReader.ReadAllAsync(kind, Arg.Any<CancellationToken>()).Returns<Task<IReadOnlyList<SourceEntity>>>(_ =>
+            {
+                cts.Cancel();
+                throw new OperationCanceledException(cts.Token);
+            });
+        }
+        else if (step == "Write")
+        {
+            _targetWriter.CreateAsync(kind, second, Arg.Any<CancellationToken>()).Returns(_ =>
+            {
+                cts.Cancel();
+                throw new OperationCanceledException(cts.Token);
+            });
+        }
+        else
+        {
+            _sourceReader.GetByIdAsync(kind, first.Identifier, Arg.Any<CancellationToken>()).Returns<Task<SourceEntity?>>(_ =>
+            {
+                cts.Cancel();
+                throw new OperationCanceledException(cts.Token);
+            });
+        }
+
+        var sut = new PhaseExecutor(_sourceReader, _targetWriter, _stateStore, new CrudDecisionMaker(), Options.Create(_config), _logger, progress);
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => phase == "Deletion"
+            ? sut.ExecuteDeletionsAsync(kind, cts.Token)
+            : sut.ExecuteAsync(kind, cts.Token));
+
+        Assert.Equal(kind, progress.EntityKind);
+        Assert.Equal(phase, progress.Phase);
+        Assert.Equal(batch, progress.BatchNumber);
+        var active = Assert.IsType<PhaseResult>(progress.GetActivePhaseResult());
+        Assert.Equal(step == "Write" ? 1 : 0, active.Created);
+        Assert.Equal(0, active.Failed);
+        if (step == "Write")
+        {
+            Assert.Contains(LogStates(), state => Has(state, "Identifier", second.Identifier) &&
+                Has(state, "FailureStep", "TargetWrite") && Has(state, "BatchNumber", 1));
+        }
+    }
+
+    [Fact]
+    public async Task RunAsync_WhenSecondSourcePageFails_ReportsCompletedWorkInActivePhase()
+    {
+        _config.Sources.ConceptDescriptions.Enabled = false;
+        _config.Sources.Submodels.Enabled = false;
+        _config.Sources.SubmodelDescriptors.Enabled = false;
+        _config.Sources.ShellDescriptors.Enabled = false;
+        var source = new SourceEntity("shell-1", "{\"id\":\"shell-1\"}");
+        _sourceReader.ReadPagesAsync(EntityKind.Shell, Arg.Any<CancellationToken>()).Returns(FailingPagesAsync(source));
+        _stateStore.LoadAsync(EntityKind.Shell, Arg.Any<CancellationToken>()).Returns(Array.Empty<ExportedEntity>());
+        var progress = new ExportRunProgress();
+        var executor = new PhaseExecutor(_sourceReader, _targetWriter, _stateStore, new CrudDecisionMaker(), Options.Create(_config), _logger, progress);
+        var runnerLogger = Substitute.For<ILogger<ExportRunner>>();
+        var runner = new ExportRunner(executor, Options.Create(_config), runnerLogger, progress);
+
+        var result = await runner.RunAsync(CancellationToken.None);
+
+        Assert.Equal(RunStatus.Aborted, result.Status);
+        var summary = Assert.Single(runnerLogger.ReceivedCalls()
+            .Where(call => call.GetMethodInfo().Name == nameof(ILogger.Log))
+            .Select(call => call.GetArguments()[2])
+            .OfType<IReadOnlyList<KeyValuePair<string, object?>>>(),
+            state => state.Any(item => item.Key == "Created"));
+        Assert.Contains(summary, item => item.Key == "Created" && Equals(item.Value, 1));
+        Assert.Contains(summary, item => item.Key == "Status" && Equals(item.Value, RunStatus.Aborted));
+    }
+
+    [Fact]
+    public async Task ExecuteAsync_WhenSecondPageHasFailure_LogsPageProgressAndEntityContext()
+    {
+        var first = new SourceEntity("shell-1", "{\"id\":\"shell-1\"}");
+        var second = new SourceEntity("shell-2", "{\"id\":\"shell-2\"}");
+        _sourceReader.ReadPagesAsync(EntityKind.Shell, Arg.Any<CancellationToken>()).Returns(PagesAsync());
+        _stateStore.LoadAsync(EntityKind.Shell, Arg.Any<CancellationToken>()).Returns(Array.Empty<ExportedEntity>());
+        _targetWriter.CreateAsync(EntityKind.Shell, second, Arg.Any<CancellationToken>())
+            .ThrowsAsync(new HttpRequestException("target failed"));
+        var sut = new PhaseExecutor(_sourceReader, _targetWriter, _stateStore, new CrudDecisionMaker(), Options.Create(_config), _logger, new ExportRunProgress());
+
+        var result = await sut.ExecuteAsync(EntityKind.Shell, CancellationToken.None);
+
+        Assert.Equal(1, result.Created);
+        Assert.Equal(1, result.Failed);
+        var logs = LogStates();
+        Assert.Contains(logs, log => Has(log, "BatchNumber", 1) && Has(log, "EntityCount", 1) && Has(log, "Phase", "Forward") &&
+            Has(log, "Created", 1) && Has(log, "Updated", 0) && Has(log, "Deleted", 0) && Has(log, "Skipped", 0) && Has(log, "Failed", 0));
+        Assert.Contains(logs, log => Has(log, "BatchNumber", 2) && Has(log, "EntityCount", 1) &&
+            Has(log, "Created", 0) && Has(log, "Updated", 0) && Has(log, "Deleted", 0) && Has(log, "Skipped", 0) && Has(log, "Failed", 1));
+        Assert.Contains(logs, log => Has(log, "BatchNumber", 2) && Has(log, "Identifier", "shell-2") &&
+            Has(log, "EntityKind", EntityKind.Shell) && Has(log, "Operation", ExportOperation.Create));
+
+        async IAsyncEnumerable<IReadOnlyList<SourceEntity>> PagesAsync()
+        {
+            yield return new[] { first };
+            await Task.Yield();
+            yield return new[] { second };
+        }
+    }
+
+    [Theory]
+    [InlineData(false, "Forward")]
+    [InlineData(true, "Deletion")]
+    public async Task ExecuteAsync_WhenSourcePageFails_LogsAttemptedBatchAndPhase(bool deletionsOnly, string phase)
+    {
+        var source = new SourceEntity("shell-1", "{\"id\":\"shell-1\"}");
+        _sourceReader.ReadPagesAsync(EntityKind.Shell, Arg.Any<CancellationToken>()).Returns(FailingPagesAsync(source));
+        _stateStore.LoadAsync(EntityKind.Shell, Arg.Any<CancellationToken>()).Returns(Array.Empty<ExportedEntity>());
+        var sut = new PhaseExecutor(_sourceReader, _targetWriter, _stateStore, new CrudDecisionMaker(), Options.Create(_config), _logger, new ExportRunProgress());
+
+        await Assert.ThrowsAsync<SourceUnavailableException>(() => deletionsOnly
+            ? sut.ExecuteDeletionsAsync(EntityKind.Shell, CancellationToken.None)
+            : sut.ExecuteAsync(EntityKind.Shell, CancellationToken.None));
+
+        Assert.Contains(LogStates(), log => Has(log, "BatchNumber", 2) && Has(log, "Phase", phase) &&
+            Has(log, "EntityKind", EntityKind.Shell) && Has(log, "FailureStep", "SourceFetch"));
+    }
+
+    [Theory]
+    [InlineData("Create", "TargetWrite", false)]
+    [InlineData("Update", "TargetWrite", false)]
+    [InlineData("Upsert", "StateStoreUpdate", false)]
+    [InlineData("VerifyDeletion", "DeletionVerification", true)]
+    [InlineData("DeleteTarget", "TargetWrite", true)]
+    [InlineData("DeleteState", "StateStoreUpdate", true)]
+    [InlineData("ReconcileLookup", "StateStoreRead", false)]
+    [InlineData("ReconcileUpdate", "TargetWrite", false)]
+    [InlineData("ReconcileState", "StateStoreUpdate", false)]
+    [InlineData("UnmanagedConflict", "TargetWrite", false)]
+    public async Task ExecuteAsync_WhenEntityStepFails_LogsPreciseStepAndIdentifier(string failure, string expectedStep, bool deletionsOnly)
+    {
+        const EntityKind kind = EntityKind.ShellDescriptor;
+        var source = new SourceEntity("descriptor-1", "{\"id\":\"descriptor-1\"}");
+        var managed = new ExportedEntity(kind, source.Identifier, DateTimeOffset.UtcNow, DateTimeOffset.UtcNow);
+        var operation = deletionsOnly ? ExportOperation.Delete : failure == "Update" ? ExportOperation.Update : ExportOperation.Create;
+        _sourceReader.ReadAllAsync(kind, Arg.Any<CancellationToken>())
+            .Returns(deletionsOnly ? Array.Empty<SourceEntity>() : new[] { source });
+        _stateStore.LoadAsync(kind, Arg.Any<CancellationToken>())
+            .Returns(deletionsOnly || operation == ExportOperation.Update ? new[] { managed } : Array.Empty<ExportedEntity>());
+        _decisionMaker.Decide(kind, Arg.Any<IReadOnlyList<SourceEntity>>(), Arg.Any<IReadOnlyList<ExportedEntity>>())
+            .Returns(new[] { new CrudDecision(operation, kind, source.Identifier, deletionsOnly ? null : source) });
+        _sourceReader.GetByIdAsync(kind, source.Identifier, Arg.Any<CancellationToken>()).Returns((SourceEntity?)null);
+        var error = new InvalidOperationException("test failure");
+
+        if (failure.StartsWith("Reconcile", StringComparison.Ordinal))
+        {
+            _targetWriter.CreateAsync(kind, source, Arg.Any<CancellationToken>())
+                .ThrowsAsync(new TargetEntityConflictException("conflict"));
+            _stateStore.GetAsync(EntityKind.Shell, source.Identifier, Arg.Any<CancellationToken>())
+                .Returns(new ExportedEntity(EntityKind.Shell, source.Identifier, DateTimeOffset.UtcNow, DateTimeOffset.UtcNow));
+        }
+        else if (failure == "UnmanagedConflict")
+        {
+            _targetWriter.CreateAsync(kind, source, Arg.Any<CancellationToken>())
+                .ThrowsAsync(new TargetEntityConflictException("conflict"));
+            _stateStore.GetAsync(EntityKind.Shell, source.Identifier, Arg.Any<CancellationToken>())
+                .Returns((ExportedEntity?)null);
+        }
+
+        switch (failure)
+        {
+            case "Create":
+                _targetWriter.CreateAsync(kind, source, Arg.Any<CancellationToken>()).ThrowsAsync(error);
+                break;
+            case "Update":
+            case "ReconcileUpdate":
+                _targetWriter.UpdateAsync(kind, source, Arg.Any<CancellationToken>()).ThrowsAsync(error);
+                break;
+            case "Upsert":
+            case "ReconcileState":
+                _stateStore.UpsertAsync(Arg.Any<ExportedEntity>(), Arg.Any<CancellationToken>()).ThrowsAsync(error);
+                break;
+            case "VerifyDeletion":
+                _sourceReader.GetByIdAsync(kind, source.Identifier, Arg.Any<CancellationToken>()).ThrowsAsync(error);
+                break;
+            case "DeleteTarget":
+                _targetWriter.DeleteAsync(kind, source.Identifier, Arg.Any<CancellationToken>()).ThrowsAsync(error);
+                break;
+            case "DeleteState":
+                _stateStore.DeleteAsync(kind, source.Identifier, Arg.Any<CancellationToken>()).ThrowsAsync(error);
+                break;
+            case "ReconcileLookup":
+                _stateStore.GetAsync(EntityKind.Shell, source.Identifier, Arg.Any<CancellationToken>()).ThrowsAsync(error);
+                break;
+        }
+
+        var result = deletionsOnly
+            ? await CreateSut().ExecuteDeletionsAsync(kind, CancellationToken.None)
+            : await CreateSut().ExecuteAsync(kind, CancellationToken.None);
+
+        Assert.Equal(1, result.Failed);
+        Assert.Contains(LogStates(), state => Has(state, "FailureStep", expectedStep) && Has(state, "Identifier", source.Identifier) &&
+            Has(state, "EntityKind", kind) && Has(state, "Operation", operation) &&
+            (deletionsOnly ? !state.Any(property => property.Key == "BatchNumber") : Has(state, "BatchNumber", 1)));
+    }
+
+    [Fact]
+    public async Task ExecuteAsync_WhenConcurrentEntitiesFailAtDifferentSteps_LogsEachEntitiesOwnStep()
+    {
+        const EntityKind kind = EntityKind.Submodel;
+        var targetFailure = new SourceEntity("target-failure", "{}");
+        var stateFailure = new SourceEntity("state-failure", "{}");
+        _config.Performance.MaxDegreeOfParallelism = 2;
+        _sourceReader.ReadAllAsync(kind, Arg.Any<CancellationToken>()).Returns(new[] { targetFailure, stateFailure });
+        _stateStore.LoadAsync(kind, Arg.Any<CancellationToken>()).Returns(Array.Empty<ExportedEntity>());
+        var stateReached = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        _targetWriter.CreateAsync(kind, targetFailure, Arg.Any<CancellationToken>()).Returns(async _ =>
+        {
+            await stateReached.Task.WaitAsync(TimeSpan.FromSeconds(5));
+            throw new InvalidOperationException("target failed");
+        });
+        _stateStore.UpsertAsync(Arg.Is<ExportedEntity>(entity => entity.Identifier == stateFailure.Identifier), Arg.Any<CancellationToken>())
+            .Returns(_ =>
+            {
+                stateReached.SetResult();
+                return Task.FromException(new InvalidOperationException("state failed"));
+            });
+        var sut = new PhaseExecutor(_sourceReader, _targetWriter, _stateStore, new CrudDecisionMaker(), Options.Create(_config), _logger, new ExportRunProgress());
+
+        var result = await sut.ExecuteAsync(kind, CancellationToken.None);
+
+        Assert.Equal(2, result.Failed);
+        Assert.Contains(LogStates(), state => Has(state, "Identifier", targetFailure.Identifier) && Has(state, "FailureStep", "TargetWrite"));
+        Assert.Contains(LogStates(), state => Has(state, "Identifier", stateFailure.Identifier) && Has(state, "FailureStep", "StateStoreUpdate"));
+    }
+
+    [Fact]
+    public async Task ExecuteDeletionsAsync_WhenVerificationFails_LogsEntityWithoutSourceBatch()
+    {
+        var managed = new ExportedEntity(EntityKind.Submodel, "submodel-1", DateTimeOffset.UtcNow, DateTimeOffset.UtcNow);
+        _sourceReader.ReadAllAsync(EntityKind.Submodel, Arg.Any<CancellationToken>()).Returns(Array.Empty<SourceEntity>());
+        _stateStore.LoadAsync(EntityKind.Submodel, Arg.Any<CancellationToken>()).Returns(new[] { managed });
+        _sourceReader.GetByIdAsync(EntityKind.Submodel, managed.Identifier, Arg.Any<CancellationToken>())
+            .ThrowsAsync(new SourceUnavailableException("verification failed"));
+        var sut = new PhaseExecutor(_sourceReader, _targetWriter, _stateStore, new CrudDecisionMaker(), Options.Create(_config), _logger, new ExportRunProgress());
+
+        var result = await sut.ExecuteDeletionsAsync(EntityKind.Submodel, CancellationToken.None);
+
+        Assert.Equal(1, result.Failed);
+        Assert.Contains(LogStates(), log => Has(log, "Phase", "Deletion") && Has(log, "Identifier", managed.Identifier)
+            && Has(log, "EntityKind", EntityKind.Submodel) && !log.Any(property => property.Key == "BatchNumber"));
+    }
+
+    [Fact]
+    public async Task ExecuteAsync_WhenBatchDecisionFails_LogsBatchBeforePropagating()
+    {
+        _sourceReader.ReadAllAsync(EntityKind.Shell, Arg.Any<CancellationToken>())
+            .Returns(new[] { new SourceEntity("shell-1", "{\"id\":\"shell-1\"}") });
+        _stateStore.LoadAsync(EntityKind.Shell, Arg.Any<CancellationToken>()).Returns(Array.Empty<ExportedEntity>());
+        _decisionMaker.Decide(EntityKind.Shell, Arg.Any<IReadOnlyList<SourceEntity>>(), Arg.Any<IReadOnlyList<ExportedEntity>>())
+            .Throws(new InvalidOperationException("decision failed"));
+
+        await Assert.ThrowsAsync<InvalidOperationException>(() => CreateSut().ExecuteAsync(EntityKind.Shell, CancellationToken.None));
+
+        Assert.Contains(LogStates(), log => Has(log, "Phase", "Forward") && Has(log, "BatchNumber", 1)
+            && Has(log, "EntityKind", EntityKind.Shell) && log.Any(property => property.Key == "{OriginalFormat}" && property.Value?.ToString()?.Contains("Failed", StringComparison.Ordinal) == true));
+    }
+
+    private IEnumerable<IReadOnlyList<KeyValuePair<string, object?>>> LogStates() =>
+        _logger.ReceivedCalls()
+            .Where(call => call.GetMethodInfo().Name == nameof(ILogger.Log))
+            .Select(call => call.GetArguments()[2])
+            .OfType<IReadOnlyList<KeyValuePair<string, object?>>>();
+
+    private static bool Has(IReadOnlyList<KeyValuePair<string, object?>> state, string key, object value) =>
+        state.Any(property => property.Key == key && Equals(property.Value, value));
 
     [Fact]
     public async Task ExecuteAsync_WhenAllOperationsSucceed_AppliesOperationsAndReturnsCounts()
@@ -477,7 +840,7 @@ public class PhaseExecutorTests
             .Returns(call => GeneratePagesAsync(entityCount, writer, call.Arg<CancellationToken>()));
         _stateStore.LoadAsync(EntityKind.Shell, Arg.Any<CancellationToken>())
             .Returns(Array.Empty<ExportedEntity>());
-        var sut = new PhaseExecutor(_sourceReader, writer, _stateStore, new CrudDecisionMaker(), Options.Create(_config), _logger);
+        var sut = new PhaseExecutor(_sourceReader, writer, _stateStore, new CrudDecisionMaker(), Options.Create(_config), _logger, new ExportRunProgress());
 
         var result = await sut.ExecuteAsync(EntityKind.Shell, CancellationToken.None);
 
@@ -523,7 +886,7 @@ public class PhaseExecutorTests
         _sourceReader.ReadPagesAsync(EntityKind.Shell, Arg.Any<CancellationToken>())
             .Returns(FailingPagesAsync(source));
         _stateStore.LoadAsync(EntityKind.Shell, Arg.Any<CancellationToken>()).Returns(new[] { missing });
-        var sut = new PhaseExecutor(_sourceReader, _targetWriter, _stateStore, new CrudDecisionMaker(), Options.Create(_config), _logger);
+        var sut = new PhaseExecutor(_sourceReader, _targetWriter, _stateStore, new CrudDecisionMaker(), Options.Create(_config), _logger, new ExportRunProgress());
 
         await Assert.ThrowsAsync<SourceUnavailableException>(() => deletionsOnly
             ? sut.ExecuteDeletionsAsync(EntityKind.Shell, CancellationToken.None)
@@ -557,7 +920,7 @@ public class PhaseExecutorTests
         };
         _sourceReader.ReadPagesAsync(EntityKind.Shell, Arg.Any<CancellationToken>()).Returns(MixedPagesAsync());
         _stateStore.LoadAsync(EntityKind.Shell, Arg.Any<CancellationToken>()).Returns(managed);
-        var sut = new PhaseExecutor(_sourceReader, _targetWriter, _stateStore, new CrudDecisionMaker(), Options.Create(_config), _logger);
+        var sut = new PhaseExecutor(_sourceReader, _targetWriter, _stateStore, new CrudDecisionMaker(), Options.Create(_config), _logger, new ExportRunProgress());
 
         var result = await sut.ExecuteAsync(EntityKind.Shell, CancellationToken.None);
 
@@ -588,7 +951,7 @@ public class PhaseExecutorTests
         _sourceReader.ReadPagesAsync(EntityKind.Shell, Arg.Any<CancellationToken>()).Returns(PagesAsync());
         _stateStore.LoadAsync(EntityKind.Shell, Arg.Any<CancellationToken>()).Returns(managed);
         _sourceReader.GetByIdAsync(EntityKind.Shell, "missing", Arg.Any<CancellationToken>()).Returns((SourceEntity?)null);
-        var sut = new PhaseExecutor(_sourceReader, _targetWriter, _stateStore, new CrudDecisionMaker(), Options.Create(_config), _logger);
+        var sut = new PhaseExecutor(_sourceReader, _targetWriter, _stateStore, new CrudDecisionMaker(), Options.Create(_config), _logger, new ExportRunProgress());
 
         var result = await sut.ExecuteDeletionsAsync(EntityKind.Shell, CancellationToken.None);
 

@@ -3,14 +3,57 @@ using System.Net;
 using AAS.TwinEngine.ExportService.Infrastructure.Http.Policies;
 using AAS.TwinEngine.ExportService.ServiceConfiguration.Config;
 
+using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using Polly.Timeout;
+using Serilog;
+using Serilog.Events;
 
 namespace AAS.TwinEngine.ExportService.UnitTests.Infrastructure.Http.Policies;
 
 public class ResilienceHandlerExtensionsTests
 {
+    [Theory]
+    [InlineData("appsettings.json")]
+    [InlineData("appsettings.development.json")]
+    public void LoggingConfiguration_FiltersPollyInformationButRetainsWarningsAndApplicationInformation(string fileName)
+    {
+        var configuration = new ConfigurationBuilder()
+            .SetBasePath(AppContext.BaseDirectory)
+            .AddJsonFile(fileName)
+            .Build();
+        using var serilog = new LoggerConfiguration().ReadFrom.Configuration(configuration).CreateLogger();
+        var polly = serilog.ForContext("SourceContext", "Polly");
+        var application = serilog.ForContext("SourceContext", "AAS.TwinEngine.ExportService");
+        using var factory = LoggerFactory.Create(builder =>
+            builder.AddConfiguration(configuration.GetSection("Logging")).AddProvider(new EnabledLoggerProvider()));
+        var otelPollyFilter = factory.CreateLogger("Polly");
+        var otelApplicationFilter = factory.CreateLogger("AAS.TwinEngine.ExportService");
+
+        Assert.False(polly.IsEnabled(LogEventLevel.Information));
+        Assert.True(polly.IsEnabled(LogEventLevel.Warning));
+        Assert.True(polly.IsEnabled(LogEventLevel.Error));
+        Assert.True(application.IsEnabled(LogEventLevel.Information));
+        Assert.False(otelPollyFilter.IsEnabled(LogLevel.Information));
+        Assert.True(otelPollyFilter.IsEnabled(LogLevel.Warning));
+        Assert.True(otelPollyFilter.IsEnabled(LogLevel.Error));
+        Assert.True(otelApplicationFilter.IsEnabled(LogLevel.Information));
+    }
+
+    private sealed class EnabledLoggerProvider : ILoggerProvider
+    {
+        public Microsoft.Extensions.Logging.ILogger CreateLogger(string categoryName) => new EnabledLogger();
+        public void Dispose() { }
+    }
+
+    private sealed class EnabledLogger : Microsoft.Extensions.Logging.ILogger
+    {
+        public IDisposable? BeginScope<TState>(TState state) where TState : notnull => null;
+        public bool IsEnabled(LogLevel logLevel) => true;
+        public void Log<TState>(LogLevel logLevel, EventId eventId, TState state, Exception? exception, Func<TState, Exception?, string> formatter) { }
+    }
+
     private sealed class FlakyHandler : HttpMessageHandler
     {
         private int _attempts;

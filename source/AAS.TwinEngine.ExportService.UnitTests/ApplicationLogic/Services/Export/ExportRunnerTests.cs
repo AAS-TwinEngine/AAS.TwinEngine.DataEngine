@@ -32,7 +32,92 @@ public class ExportRunnerTests
             .Returns(callInfo => Task.FromResult(PhaseResult.Empty(callInfo.Arg<EntityKind>())));
     }
 
-    private ExportRunner CreateSut() => new(_phaseExecutor, _config, _logger);
+    private ExportRunner CreateSut() => new(_phaseExecutor, _config, _logger, new ExportRunProgress());
+
+    [Fact]
+    public async Task RunAsync_WhenPhasesFinish_LogsCombinedForwardAndDeletionCounts()
+    {
+        _phaseExecutor.ExecuteAsync(Arg.Any<EntityKind>(), Arg.Any<CancellationToken>())
+            .Returns(call => Task.FromResult(new PhaseResult(call.Arg<EntityKind>(), 1, 2, 0, 3, 1)));
+        _phaseExecutor.ExecuteDeletionsAsync(Arg.Any<EntityKind>(), Arg.Any<CancellationToken>())
+            .Returns(call => Task.FromResult(new PhaseResult(call.Arg<EntityKind>(), 0, 0, 4, 1, 0)));
+
+        await CreateSut().RunAsync(CancellationToken.None);
+
+        var summary = Assert.Single(_logger.ReceivedCalls()
+            .Where(call => call.GetMethodInfo().Name == nameof(ILogger.Log))
+            .Select(call => call.GetArguments()[2])
+            .OfType<IReadOnlyList<KeyValuePair<string, object?>>>(),
+            state => state.Any(item => item.Key == "Created"));
+        Assert.Contains(summary, item => item.Key == "Created" && Equals(item.Value, 5));
+        Assert.Contains(summary, item => item.Key == "Updated" && Equals(item.Value, 10));
+        Assert.Contains(summary, item => item.Key == "Deleted" && Equals(item.Value, 20));
+        Assert.Contains(summary, item => item.Key == "Skipped" && Equals(item.Value, 20));
+        Assert.Contains(summary, item => item.Key == "Failed" && Equals(item.Value, 5));
+        Assert.Contains(summary, item => item.Key == "Status" && Equals(item.Value, RunStatus.PartialFailure));
+        Assert.Contains(summary, item => item.Key == "DurationSeconds");
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task RunAsync_WhenInterrupted_LogsCompletedAndActivePhaseCounts(bool cancelled)
+    {
+        var progress = new ExportRunProgress();
+        _phaseExecutor.ExecuteAsync(EntityKind.Submodel, Arg.Any<CancellationToken>()).Returns<Task<PhaseResult>>(_ =>
+        {
+            progress.StartPhase(EntityKind.Submodel, "Forward", () => new PhaseResult(EntityKind.Submodel, 3, 2, 0, 0, 1));
+            if (cancelled)
+            {
+                throw new OperationCanceledException();
+            }
+
+            throw new SourceUnavailableException("source unavailable");
+        });
+        var sut = new ExportRunner(_phaseExecutor, _config, _logger, progress);
+
+        if (cancelled)
+        {
+            await Assert.ThrowsAsync<OperationCanceledException>(() => sut.RunAsync(CancellationToken.None));
+        }
+        else
+        {
+            var result = await sut.RunAsync(CancellationToken.None);
+            Assert.Equal(RunStatus.Aborted, result.Status);
+        }
+
+        var summary = Assert.Single(_logger.ReceivedCalls()
+            .Where(call => call.GetMethodInfo().Name == nameof(ILogger.Log))
+            .Select(call => call.GetArguments()[2])
+            .OfType<IReadOnlyList<KeyValuePair<string, object?>>>(),
+            state => state.Any(item => item.Key == "Created"));
+        Assert.Contains(summary, item => item.Key == "Created" && Equals(item.Value, 4));
+        Assert.Contains(summary, item => item.Key == "Updated" && Equals(item.Value, 2));
+        Assert.Contains(summary, item => item.Key == "Failed" && Equals(item.Value, 1));
+        Assert.Contains(summary, item => item.Key == "Status" &&
+            Equals(item.Value, cancelled ? "Cancelled" : RunStatus.Aborted));
+        Assert.Contains(summary, item => item.Key == "CountsScope" && Equals(item.Value, "ConfirmedOperations"));
+    }
+
+    [Fact]
+    public async Task RunAsync_UsesDifferentRunIdScopesForSuccessiveRuns()
+    {
+        var sut = CreateSut();
+
+        await sut.RunAsync(CancellationToken.None);
+        await sut.RunAsync(CancellationToken.None);
+
+        var ids = _logger.ReceivedCalls()
+            .Where(call => call.GetMethodInfo().Name == nameof(ILogger.BeginScope))
+            .Select(call => call.GetArguments()[0])
+            .OfType<IEnumerable<KeyValuePair<string, object>>>()
+            .SelectMany(scope => scope.Where(property => property.Key == "RunId"))
+            .Select(property => property.Value.ToString())
+            .ToArray();
+        Assert.Equal(2, ids.Length);
+        Assert.All(ids, id => Assert.False(string.IsNullOrWhiteSpace(id)));
+        Assert.NotEqual(ids[0], ids[1]);
+    }
 
     [Fact]
     public async Task RunAsync_WhenAllPhasesEnabledAndSucceed_ReturnsSuccessResultWithAllPhases()

@@ -131,7 +131,7 @@ public sealed class ExportMemoryProfileTests(ITestOutputHelper output)
         var options = Options.Create(config);
         var reader = new SourceEntityHttpClient(fixture, options, NullLogger<SourceEntityHttpClient>.Instance);
         var writer = new TargetEntityHttpClient(fixture, options, NullLogger<TargetEntityHttpClient>.Instance);
-        var executor = new PhaseExecutor(reader, writer, state, new CrudDecisionMaker(), options, NullLogger<PhaseExecutor>.Instance);
+        var executor = new PhaseExecutor(reader, writer, state, new CrudDecisionMaker(), options, NullLogger<PhaseExecutor>.Instance, new ExportRunProgress());
 
         for (var warmup = 0; warmup < 2; warmup++)
         {

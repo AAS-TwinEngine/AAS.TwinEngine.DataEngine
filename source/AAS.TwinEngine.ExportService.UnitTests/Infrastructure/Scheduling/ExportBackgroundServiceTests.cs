@@ -5,6 +5,7 @@ using AAS.TwinEngine.ExportService.DomainModel;
 using AAS.TwinEngine.ExportService.Infrastructure.Scheduling;
 using AAS.TwinEngine.ExportService.ServiceConfiguration.Config;
 
+using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
@@ -30,6 +31,14 @@ public class ExportBackgroundServiceTests
     }
 
     private ExportBackgroundService CreateSut() => new(_serviceProvider, _runLock, _config, _logger);
+
+    private void EnableRunOnStartUpFromConfiguration()
+    {
+        new ConfigurationBuilder()
+            .AddInMemoryCollection(new Dictionary<string, string?> { ["RunOnStartUp"] = "true" })
+            .Build()
+            .Bind(_configValue.Scheduler);
+    }
 
     private static async Task InvokeTickAsync(ExportBackgroundService sut, CancellationToken stoppingToken)
     {
@@ -97,6 +106,79 @@ public class ExportBackgroundServiceTests
     }
 
     [Fact]
+    public async Task ExecuteAsync_WhenRunOnStartUpEnabled_RunsExportImmediately()
+    {
+        EnableRunOnStartUpFromConfiguration();
+        _configValue.Scheduler.CronExpression = "0 0 * * *";
+        var releaser = Substitute.For<IDisposable>();
+        _runLock.TryAcquire().Returns(releaser);
+        using var cts = new CancellationTokenSource();
+        var started = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var runner = Substitute.For<IExportRunner>();
+        runner.RunAsync(Arg.Any<CancellationToken>()).Returns(_ =>
+        {
+            started.SetResult();
+            return Task.FromResult(new ExportRunResult(
+                DateTimeOffset.UtcNow, DateTimeOffset.UtcNow, RunStatus.Success, Array.Empty<PhaseResult>()));
+        });
+        var scopedProvider = Substitute.For<IServiceProvider>();
+        scopedProvider.GetService(typeof(IExportRunner)).Returns(runner);
+        scopedProvider.GetService(typeof(ExportRunProgress)).Returns(new ExportRunProgress());
+        var scope = Substitute.For<IServiceScope>();
+        scope.ServiceProvider.Returns(scopedProvider);
+        var scopeFactory = Substitute.For<IServiceScopeFactory>();
+        scopeFactory.CreateScope().Returns(scope);
+        _serviceProvider.GetService(typeof(IServiceScopeFactory)).Returns(scopeFactory);
+
+        var execute = InvokeExecuteAsync(CreateSut(), cts.Token);
+        try
+        {
+            await started.Task.WaitAsync(TimeSpan.FromSeconds(5));
+            Assert.False(execute.IsCompleted);
+        }
+        finally
+        {
+            await cts.CancelAsync();
+            await execute;
+        }
+
+        await runner.Received(1).RunAsync(Arg.Any<CancellationToken>());
+        releaser.Received(1).Dispose();
+    }
+
+    [Fact]
+    public async Task ExecuteAsync_WhenSchedulerDisabledAndRunOnStartUpEnabled_DoesNotRun()
+    {
+        _configValue.Scheduler.Enabled = false;
+        _configValue.Scheduler.RunOnStartUp = true;
+
+        await InvokeExecuteAsync(CreateSut(), CancellationToken.None);
+
+        _runLock.DidNotReceive().TryAcquire();
+    }
+
+    [Fact]
+    public async Task ExecuteAsync_WhenAlreadyCancelledAndRunOnStartUpEnabled_DoesNotRun()
+    {
+        _configValue.Scheduler.RunOnStartUp = true;
+
+        await InvokeExecuteAsync(CreateSut(), new CancellationToken(true));
+
+        _runLock.DidNotReceive().TryAcquire();
+    }
+
+    [Fact]
+    public async Task ExecuteAsync_WhenCronIsInvalidAndRunOnStartUpEnabled_DoesNotRun()
+    {
+        _configValue.Scheduler.RunOnStartUp = true;
+        _configValue.Scheduler.CronExpression = "invalid";
+
+        await InvokeExecuteAsync(CreateSut(), CancellationToken.None);
+
+        _runLock.DidNotReceive().TryAcquire();
+    }
+
+    [Fact]
     public async Task TickAsync_WhenLockCannotBeAcquired_LogsWarningAndDoesNotRun()
     {
         // Arrange
@@ -128,6 +210,7 @@ public class ExportBackgroundServiceTests
         var scope = Substitute.For<IServiceScope>();
         var scopedProvider = Substitute.For<IServiceProvider>();
         scopedProvider.GetService(typeof(IExportRunner)).Returns(runner);
+        scopedProvider.GetService(typeof(ExportRunProgress)).Returns(new ExportRunProgress());
         scope.ServiceProvider.Returns(scopedProvider);
 
         var scopeFactory = Substitute.For<IServiceScopeFactory>();
@@ -165,6 +248,7 @@ public class ExportBackgroundServiceTests
         var scope = Substitute.For<IServiceScope>();
         var scopedProvider = Substitute.For<IServiceProvider>();
         scopedProvider.GetService(typeof(IExportRunner)).Returns(runner);
+        scopedProvider.GetService(typeof(ExportRunProgress)).Returns(new ExportRunProgress());
         scope.ServiceProvider.Returns(scopedProvider);
 
         var scopeFactory = Substitute.For<IServiceScopeFactory>();
@@ -176,6 +260,46 @@ public class ExportBackgroundServiceTests
         // Act & Assert (should not throw unhandled exception)
         await InvokeTickAsync(sut, CancellationToken.None);
         releaser.Received(1).Dispose();
+    }
+
+    [Theory]
+    [InlineData("Forward", 2, "2")]
+    [InlineData("Forward", null, "N/A")]
+    [InlineData("Deletion", null, "N/A")]
+    public async Task TickAsync_WhenRunTimesOut_LogsActiveContext(string phase, int? batch, string expectedBatch)
+    {
+        _runLock.TryAcquire().Returns(Substitute.For<IDisposable>());
+        _configValue.Scheduler.RunTimeoutMinutes = 0;
+        var progress = new ExportRunProgress();
+        var runner = Substitute.For<IExportRunner>();
+        runner.RunAsync(Arg.Any<CancellationToken>()).Returns<Task<ExportRunResult>>(async call =>
+        {
+            progress.StartRun();
+            progress.StartPhase(EntityKind.Submodel, phase, () => PhaseResult.Empty(EntityKind.Submodel));
+            progress.SetBatch(batch);
+            await Task.Delay(Timeout.InfiniteTimeSpan, call.Arg<CancellationToken>());
+            return new ExportRunResult(DateTimeOffset.UtcNow, DateTimeOffset.UtcNow, RunStatus.Success, Array.Empty<PhaseResult>());
+        });
+        var scope = Substitute.For<IServiceScope>();
+        var scopedProvider = Substitute.For<IServiceProvider>();
+        scopedProvider.GetService(typeof(IExportRunner)).Returns(runner);
+        scopedProvider.GetService(typeof(ExportRunProgress)).Returns(progress);
+        scope.ServiceProvider.Returns(scopedProvider);
+        var scopeFactory = Substitute.For<IServiceScopeFactory>();
+        scopeFactory.CreateScope().Returns(scope);
+        _serviceProvider.GetService(typeof(IServiceScopeFactory)).Returns(scopeFactory);
+
+        await InvokeTickAsync(CreateSut(), CancellationToken.None);
+
+        var timeout = Assert.Single(_logger.ReceivedCalls()
+            .Where(call => call.GetMethodInfo().Name == nameof(ILogger.Log) && Equals(call.GetArguments()[0], LogLevel.Critical))
+            .Select(call => call.GetArguments()[2])
+            .OfType<IReadOnlyList<KeyValuePair<string, object?>>>());
+        Assert.Contains(timeout, item => item.Key == "RunId" && Equals(item.Value, progress.RunId) && !string.IsNullOrEmpty(progress.RunId));
+        Assert.Contains(timeout, item => item.Key == "Phase" && Equals(item.Value, phase));
+        Assert.Contains(timeout, item => item.Key == "EntityKind" && Equals(item.Value, "Submodel"));
+        Assert.Contains(timeout, item => item.Key == "BatchNumber" && Equals(item.Value, expectedBatch));
+        Assert.Contains(timeout, item => item.Key == "DurationSeconds" && Assert.IsType<double>(item.Value) >= 0);
     }
 
     [Fact]
@@ -192,6 +316,7 @@ public class ExportBackgroundServiceTests
         var scope = Substitute.For<IServiceScope>();
         var scopedProvider = Substitute.For<IServiceProvider>();
         scopedProvider.GetService(typeof(IExportRunner)).Returns(runner);
+        scopedProvider.GetService(typeof(ExportRunProgress)).Returns(new ExportRunProgress());
         scope.ServiceProvider.Returns(scopedProvider);
 
         var scopeFactory = Substitute.For<IServiceScopeFactory>();
@@ -222,6 +347,7 @@ public class ExportBackgroundServiceTests
         var scope = Substitute.For<IServiceScope>();
         var scopedProvider = Substitute.For<IServiceProvider>();
         scopedProvider.GetService(typeof(IExportRunner)).Returns(runner);
+        scopedProvider.GetService(typeof(ExportRunProgress)).Returns(new ExportRunProgress());
         scope.ServiceProvider.Returns(scopedProvider);
 
         var scopeFactory = Substitute.For<IServiceScopeFactory>();
@@ -235,5 +361,7 @@ public class ExportBackgroundServiceTests
 
         // Assert
         releaser.Received(1).Dispose();
+        Assert.DoesNotContain(_logger.ReceivedCalls(), call =>
+            call.GetMethodInfo().Name == nameof(ILogger.Log) && Equals(call.GetArguments()[0], LogLevel.Critical));
     }
 }
