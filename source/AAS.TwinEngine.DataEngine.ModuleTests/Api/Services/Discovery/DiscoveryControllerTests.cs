@@ -249,10 +249,14 @@ public abstract class DiscoveryControllerTests : IDisposable
 
         // Assert
         Assert.Equal(HttpStatusCode.NotFound, response.StatusCode);
+        var json = await response.Content.ReadFromJsonAsync<JsonObject>();
+        var message = json?["messages"]?[0];
+        Assert.Equal("404", message?["code"]?.GetValue<string>());
+        Assert.Equal("Error", message?["messageType"]?.GetValue<string>());
     }
 
     [Fact]
-    public async Task GetSpecificAssetIdByAasIdentifier_WhenSpecificAssetIdsEmpty_ReturnsNotFoundAsync()
+    public async Task GetSpecificAssetIdByAasIdentifier_WhenSpecificAssetIdsEmpty_ReturnsOkWithEmptyArrayAsync()
     {
         // Arrange
         var aasId = "urn:example:aas:no-ids";
@@ -269,7 +273,10 @@ public abstract class DiscoveryControllerTests : IDisposable
         var response = await _client.GetAsync($"/lookup/shells/{encodedAasId}");
 
         // Assert
-        Assert.Equal(HttpStatusCode.NotFound, response.StatusCode);
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        var json = await response.Content.ReadFromJsonAsync<JsonArray>();
+        Assert.NotNull(json);
+        Assert.Empty(json);
     }
 }
 

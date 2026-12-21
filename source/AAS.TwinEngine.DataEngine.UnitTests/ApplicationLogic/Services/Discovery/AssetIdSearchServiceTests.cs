@@ -259,7 +259,7 @@ public class AssetIdSearchServiceTests
     }
 
     [Fact]
-    public async Task GetSpecificAssetIdByAasIdentifierAsync_WhenSpecificAssetIdsEmpty_ThrowsNotFoundException()
+    public async Task GetSpecificAssetIdByAasIdentifierAsync_WhenSpecificAssetIdsEmpty_ReturnsEmptyList()
     {
         var aasIdentifier = "urn:example:aas:001";
         var shell = Substitute.For<IAssetAdministrationShell>();
@@ -270,12 +270,13 @@ public class AssetIdSearchServiceTests
         _ = _aasRepositoryService.GetShellByIdAsync(aasIdentifier, Arg.Any<CancellationToken>())
             .Returns(shell);
 
-        await Assert.ThrowsAsync<NotFoundException>(() =>
-            _sut.GetSpecificAssetIdByAasIdentifierAsync(aasIdentifier, CancellationToken.None));
+        var result = await _sut.GetSpecificAssetIdByAasIdentifierAsync(aasIdentifier, CancellationToken.None);
+
+        Assert.Empty(result);
     }
 
     [Fact]
-    public async Task GetSpecificAssetIdByAasIdentifierAsync_WhenSpecificAssetIdsNull_ThrowsNotFoundException()
+    public async Task GetSpecificAssetIdByAasIdentifierAsync_WhenSpecificAssetIdsNull_ReturnsEmptyList()
     {
         var aasIdentifier = "urn:example:aas:001";
         var shell = Substitute.For<IAssetAdministrationShell>();
@@ -286,8 +287,9 @@ public class AssetIdSearchServiceTests
         _ = _aasRepositoryService.GetShellByIdAsync(aasIdentifier, Arg.Any<CancellationToken>())
             .Returns(shell);
 
-        await Assert.ThrowsAsync<NotFoundException>(() =>
-            _sut.GetSpecificAssetIdByAasIdentifierAsync(aasIdentifier, CancellationToken.None));
+        var result = await _sut.GetSpecificAssetIdByAasIdentifierAsync(aasIdentifier, CancellationToken.None);
+
+        Assert.Empty(result);
     }
 
     private static IReadOnlyList<PluginManifest> CreatePluginManifests()
