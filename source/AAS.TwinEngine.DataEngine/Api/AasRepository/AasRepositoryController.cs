@@ -299,7 +299,7 @@ public class AasRepositoryController(
         [FromQuery] [Range(1, PaginationValidationExtensions.MaxRequestedLimit)] int limit = GeneralConfig.DefaultPaginationLimit,
         [FromQuery] string? cursor = null,
         [FromQuery] [DefaultValue(Level.deep)] Level? level = null,
-        [FromQuery] [DefaultValue(Extent.withoutBlobValue)] Extent? extent = null,
+        [FromQuery] [DefaultValue(Extent.withoutBlobValue)] [Description("This parameter does not affect the Path representation.")] Extent? extent = null,
         CancellationToken cancellationToken = default)
         => GetAllSubmodelElementsContentByAasIdAsync(new GetAllSubmodelElementsByAasRequest(aasIdentifier, submodelIdentifier, limit, cursor, level, extent), ContentModifier.Path, cancellationToken);
 
