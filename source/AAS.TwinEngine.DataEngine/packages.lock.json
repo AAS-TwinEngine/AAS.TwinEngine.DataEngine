@@ -184,12 +184,6 @@
         "resolved": "11.0.1",
         "contentHash": "kG6MwRvVAzYZyiGYddvC9vqL5FXJva0nGCW69oAsCmWh3zxipvz2QC78o+Z42wH8lSCI4E7vP4Hk9TvhcLmCwA=="
       },
-      "YamlDotNet": {
-        "type": "Direct",
-        "requested": "[18.1.2, 18.1.2]",
-        "resolved": "18.1.2",
-        "contentHash": "tICOyA2dfHxfaz1zYUQuos988sMUk/EMjmZ+BR97Y0I6vdjwSdAsIiZM5ev8abxYc+8Sbej1mYCYT2J3sjJ98w=="
-      },
       "Asp.Versioning.Abstractions": {
         "type": "Transitive",
         "resolved": "10.2.1",
@@ -501,6 +495,11 @@
         "type": "Transitive",
         "resolved": "10.0.15",
         "contentHash": "FFDuf9EObgBu6epKPkhX0R1Q/dA/Pr6ozjS9OFAMb7wfqu2FVFTEwHSJDBQ+Ed18ms6kkfmF2I+bdS/a/jXUxg=="
+      },
+      "YamlDotNet": {
+        "type": "Transitive",
+        "resolved": "16.3.0",
+        "contentHash": "SgMOdxbz8X65z8hraIs6hOEdnkH6hESTAIUa7viEngHOYaH+6q5XJmwr1+yb9vJpNQ19hCQY69xbFsLtXpobQA=="
       }
     }
   }
