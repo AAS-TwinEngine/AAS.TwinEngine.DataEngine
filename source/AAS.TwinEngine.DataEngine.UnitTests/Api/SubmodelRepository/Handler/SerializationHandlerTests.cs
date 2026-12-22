@@ -92,27 +92,55 @@ public class SerializationHandlerTests
         Assert.Contains("application/asset-administration-shell-package+xml", ex.Message, StringComparison.Ordinal);
     }
 
-    [Fact]
-    public async Task GetSerializationAsync_ThrowsInternalDataProcessingException_WhenAasIdsAreNullOrEmpty()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task GetSerializationAsync_ThrowsInvalidUserInputException_WhenNeitherAasIdsNorSubmodelIdsAreProvided(bool useEmptyLists)
     {
-        var request = new SerializationRequest(null!, ["dmFsaWRTdWJtb2RlbElE"], false, null);
+        var request = useEmptyLists
+                          ? new SerializationRequest([], [], false, null)
+                          : new SerializationRequest(null!, null!, false, null);
 
-        var ex = await Assert.ThrowsAsync<InternalDataProcessingException>(() =>
-                                                                               _sut.GetSerializationAsync(request, CancellationToken.None));
+        var ex = await Assert.ThrowsAsync<InvalidUserInputException>(() =>
+                                                                         _sut.GetSerializationAsync(request, CancellationToken.None));
 
-        Assert.Equal("Internal Server Error.", ex.Message);
+        Assert.Contains("aasIds", ex.Message, StringComparison.Ordinal);
+        await _serializationService.DidNotReceiveWithAnyArgs()
+                                   .GetSerializationStreamAsync(default!, default!, default, default, default);
     }
 
     [Fact]
-    public async Task GetSerializationAsync_ThrowsInternalDataProcessingException_WhenSubmodelIdsAreNullOrEmpty()
+    public async Task GetSerializationAsync_SerializesSubmodelsOnly_WhenAasIdsAreMissing()
     {
-        var validEncodedAasId = "https://example.com/aas/test".EncodeBase64Url();
-        var request = new SerializationRequest([validEncodedAasId], null!, false, null);
+        var stream = new MemoryStream("dummy content"u8.ToArray());
+        var request = new SerializationRequest(null!, ["dmFsaWRTdWJtb2RlbElE"], false, "application/json");
+        _serializationService.GetSerializationStreamAsync(
+                                                          Arg.Is<IList<string>>(ids => ids.Count == 0),
+                                                          Arg.Is<IList<string>>(ids => ids[0] == "validSubmodelID"),
+                                                          false,
+                                                          SerializationFormat.Json,
+                                                          Arg.Any<CancellationToken>()).Returns(stream);
 
-        var ex = await Assert.ThrowsAsync<InternalDataProcessingException>(() =>
-                                                                               _sut.GetSerializationAsync(request, CancellationToken.None));
+        var result = await _sut.GetSerializationAsync(request, CancellationToken.None);
 
-        Assert.Equal("Internal Server Error.", ex.Message);
+        Assert.Equal("validSubmodelID.json", Assert.IsType<FileStreamResult>(result).FileDownloadName);
+    }
+
+    [Fact]
+    public async Task GetSerializationAsync_SerializesShellsOnly_WhenSubmodelIdsAreMissing()
+    {
+        var stream = new MemoryStream("dummy content"u8.ToArray());
+        var request = new SerializationRequest(["dmFsaWRBQVNJRA=="], null!, false, "application/json");
+        _serializationService.GetSerializationStreamAsync(
+                                                          Arg.Is<IList<string>>(ids => ids[0] == "validAASID"),
+                                                          Arg.Is<IList<string>>(ids => ids.Count == 0),
+                                                          false,
+                                                          SerializationFormat.Json,
+                                                          Arg.Any<CancellationToken>()).Returns(stream);
+
+        var result = await _sut.GetSerializationAsync(request, CancellationToken.None);
+
+        Assert.Equal("validAASID.json", Assert.IsType<FileStreamResult>(result).FileDownloadName);
     }
 
     [Fact]

@@ -37,7 +37,7 @@ public class SerializationControllerTests
         _handler.GetSerializationAsync(Arg.Any<SerializationRequest>(), Arg.Any<CancellationToken>())
                 .Returns(expectedResult);
 
-        var result = await _sut.SerializeAasxAsync(AasIds, SubmodelIds, CancellationToken.None);
+        var result = await _sut.SerializeAasxAsync(AasIds, SubmodelIds, cancellationToken: CancellationToken.None);
 
         var fileResult = Assert.IsType<FileStreamResult>(result);
         Assert.Equal("application/asset-administration-shell-package", fileResult.ContentType);
@@ -55,7 +55,7 @@ public class SerializationControllerTests
         _handler.GetSerializationAsync(Arg.Any<SerializationRequest>(), Arg.Any<CancellationToken>())
                 .Returns(new FileStreamResult(stream, "application/json"));
 
-        _ = await _sut.SerializeAasxAsync(AasIds, SubmodelIds, CancellationToken.None);
+        _ = await _sut.SerializeAasxAsync(AasIds, SubmodelIds, cancellationToken: CancellationToken.None);
 
         await _handler.Received(1)
                       .GetSerializationAsync(Arg.Is<SerializationRequest>(request => request.AcceptHeader == AcceptHeader),
@@ -68,7 +68,7 @@ public class SerializationControllerTests
         _handler.GetSerializationAsync(Arg.Any<SerializationRequest>(), Arg.Any<CancellationToken>())
                 .Throws(new NotFoundException());
 
-        _ = await Assert.ThrowsAsync<NotFoundException>(() => _sut.SerializeAasxAsync(AasIds, SubmodelIds, CancellationToken.None));
+        _ = await Assert.ThrowsAsync<NotFoundException>(() => _sut.SerializeAasxAsync(AasIds, SubmodelIds, cancellationToken: CancellationToken.None));
     }
 
     [Fact]
@@ -77,7 +77,7 @@ public class SerializationControllerTests
         _handler.GetSerializationAsync(Arg.Any<SerializationRequest>(), Arg.Any<CancellationToken>())
                 .Throws(new Exception("Unexpected error"));
 
-        await Assert.ThrowsAsync<Exception>(() => _sut.SerializeAasxAsync(AasIds, SubmodelIds, CancellationToken.None));
+        await Assert.ThrowsAsync<Exception>(() => _sut.SerializeAasxAsync(AasIds, SubmodelIds, cancellationToken: CancellationToken.None));
     }
 
     [Fact]
@@ -86,7 +86,7 @@ public class SerializationControllerTests
         _handler.GetSerializationAsync(Arg.Any<SerializationRequest>(), Arg.Any<CancellationToken>())
                 .Throws(new BadRequestException("SubmodelIds must not be null or empty."));
 
-        var ex = await Assert.ThrowsAsync<BadRequestException>(() => _sut.SerializeAasxAsync(AasIds, null!, CancellationToken.None));
+        var ex = await Assert.ThrowsAsync<BadRequestException>(() => _sut.SerializeAasxAsync(AasIds, null!, cancellationToken: CancellationToken.None));
         Assert.Equal("SubmodelIds must not be null or empty.", ex.Message);
     }
 }

@@ -52,14 +52,8 @@ public class AssetIdSearchService(
         {
             throw new NotFoundException();
         }
-        var specificAssetIds = shell.AssetInformation.SpecificAssetIds;
 
-        if (specificAssetIds == null || specificAssetIds.Count == 0)
-        {
-            throw new NotFoundException();
-        }
-
-        return specificAssetIds;
+        return shell.AssetInformation.SpecificAssetIds ?? [];
     }
 
     private async Task<ShellDescriptorsMetaData> GetFilteredMetadataAsync(List<SpecificAssetId> specificAssetIds, int limit, string? cursor, CancellationToken cancellationToken)

@@ -31,12 +31,14 @@ public abstract class SubmodelRepositoryControllerTests : IDisposable
     private readonly HttpClient _client;
     private readonly ICreateClient _httpClientFactory;
     private readonly IFileContentProvider _fileContentProvider;
+    private readonly IPluginManifestConflictHandler _mockPluginManifestConflictHandler;
 
     protected SubmodelRepositoryControllerTests(string configDir)
     {
         _mockTemplateProvider = Substitute.For<ITemplateProvider>();
         var mockPluginManifestProvider = Substitute.For<IPluginManifestProvider>();
         var mockPluginManifestConflictHandler = Substitute.For<IPluginManifestConflictHandler>();
+        _mockPluginManifestConflictHandler = mockPluginManifestConflictHandler;
         _httpClientFactory = Substitute.For<ICreateClient>();
         _fileContentProvider = Substitute.For<IFileContentProvider>();
 
@@ -705,6 +707,106 @@ public abstract class SubmodelRepositoryControllerTests : IDisposable
 
     private static string CreateSubmodelElementPath(string submodelIdentifier, string idShortPath)
         => $"/submodels/{submodelIdentifier}/submodel-elements/{Uri.EscapeDataString(idShortPath)}";
+
+    #region GetAllSubmodels filters (IDTA SSP-002)
+
+    [Fact]
+    public async Task GetAllSubmodelsAsync_WithShellIdShort_ReturnsOnlySubmodelsOfMatchingShellAsync()
+    {
+        ArrangeSubmodelListing();
+
+        var response = await _client.GetAsync("/submodels?idShort=Product1");
+
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        var result = (await response.Content.ReadFromJsonAsync<JsonObject>())!["result"]!.AsArray();
+        Assert.Equal(
+            ["https://mm-software.com/submodel/000-001/Nameplate", "https://mm-software.com/submodel/000-001/ContactInformation"],
+            result.Select(submodel => submodel!["id"]!.GetValue<string>()));
+    }
+
+    [Fact]
+    public async Task GetAllSubmodelsAsync_WithUnknownIdShort_ReturnsOkWithEmptyResultAsync()
+    {
+        ArrangeSubmodelListing();
+
+        var response = await _client.GetAsync("/submodels?idShort=UnknownProduct");
+
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        Assert.Empty((await response.Content.ReadFromJsonAsync<JsonObject>())!["result"]!.AsArray());
+    }
+
+    [Theory]
+    [InlineData("urn:nomatch")]
+    [InlineData("dXJuOm5vbWF0Y2g")]
+    public async Task GetAllSubmodelsAsync_WithSemanticIdMatchingNoTemplate_ReturnsOkWithEmptyResultAsync(string semanticId)
+    {
+        ArrangeSubmodelListing();
+        _ = _mockTemplateProvider.GetFilteredSubmodelTemplateBySemanticIdAsync(Arg.Any<string>(), Arg.Any<CancellationToken>()).Returns((ISubmodel?)null);
+
+        var response = await _client.GetAsync($"/submodels?semanticId={Uri.EscapeDataString(semanticId)}");
+
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        Assert.Empty((await response.Content.ReadFromJsonAsync<JsonObject>())!["result"]!.AsArray());
+    }
+
+    [Fact]
+    public async Task GetAllSubmodelsAsync_WithSemanticIdUnknownToTemplateRepository_ReturnsOkWithEmptyResultAsync()
+    {
+        ArrangeSubmodelListing();
+        _ = _mockTemplateProvider.GetFilteredSubmodelTemplateBySemanticIdAsync(Arg.Any<string>(), Arg.Any<CancellationToken>()).ThrowsAsync(new ResourceNotFoundException());
+
+        var response = await _client.GetAsync("/submodels?semanticId=dXJuOm5vbWF0Y2g");
+
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        Assert.Empty((await response.Content.ReadFromJsonAsync<JsonObject>())!["result"]!.AsArray());
+    }
+
+    /// <summary>
+    /// Two shells (Product1/000-001, Product2/000-002), each referencing a Nameplate and a ContactInformation submodel, served by a
+    /// single plugin that filters shells by the aastwinengine-idshort header like the real plugins do.
+    /// </summary>
+    private void ArrangeSubmodelListing()
+    {
+        var manifest = TestData.CreatePluginManifests()[0];
+        manifest.Capabilities.HasAssetIdSearch = true;
+        _ = _mockPluginManifestConflictHandler.Manifests.Returns([manifest]);
+
+        (string IdShort, string Id)[] shells = [("Product1", "https://mm-software.com/ids/aas/000-001"), ("Product2", "https://mm-software.com/ids/aas/000-002")];
+
+        static string ShellsResponse(IEnumerable<(string IdShort, string Id)> shells) => new JsonObject
+        {
+            ["paging_metadata"] = new JsonObject { ["cursor"] = null },
+            ["result"] = new JsonArray([.. shells.Select(shell => (JsonNode)new JsonObject { ["idShort"] = shell.IdShort, ["id"] = shell.Id })])
+        }.ToJsonString();
+
+        _ = _httpClientFactory.CreateClient($"{HttpClientNames.PluginDataProviderPrefix}TestPlugin1")
+            .Returns(_ => new HttpClient(new FakeHttpMessageHandler((request, _) =>
+            {
+                if (request.Method != HttpMethod.Get)
+                {
+                    return Task.FromResult(new HttpResponseMessage { StatusCode = HttpStatusCode.OK, Content = new StringContent(TestData.CreatePlugin1ResponseForSubmodel()) });
+                }
+
+                var idShortFilter = request.Headers.TryGetValues("aastwinengine-idshort", out var values) ? values.Single() : null;
+                var matchingShells = shells.Where(shell => idShortFilter is null || shell.IdShort == idShortFilter);
+                return Task.FromResult(new HttpResponseMessage { StatusCode = HttpStatusCode.OK, Content = new StringContent(ShellsResponse(matchingShells)) });
+            }))
+            {
+                BaseAddress = new Uri("https://testendpoint1.com")
+            });
+
+        // The template service rewrites key values in place, so every call needs fresh references.
+        _ = _mockTemplateProvider.GetSubmodelRefByIdAsync(Arg.Any<string>(), Arg.Any<CancellationToken>())
+            .Returns(_ => [
+                new Reference(ReferenceTypes.ModelReference, [new Key(KeyTypes.Submodel, "Nameplate")]),
+                new Reference(ReferenceTypes.ModelReference, [new Key(KeyTypes.Submodel, "ContactInformation")])
+            ]);
+
+        _ = _mockTemplateProvider.GetFilteredSubmodelTemplateAsync(Arg.Any<string>(), Arg.Any<SubmodelQueryOptions?>(), Arg.Any<CancellationToken>())
+            .Returns(_ => TestData.CreateSubmodel());
+    }
+
+    #endregion
 }
 
 public class SubmodelRepositoryControllerTestsV1Config() : SubmodelRepositoryControllerTests("v1-config");

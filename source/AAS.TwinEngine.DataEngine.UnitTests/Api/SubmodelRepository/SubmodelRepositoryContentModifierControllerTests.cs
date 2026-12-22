@@ -27,25 +27,25 @@ public class SubmodelRepositoryContentModifierControllerTests
 
     public static TheoryData<string, Func<SubmodelRepositoryController, Task>, Content, object> Actions => new()
     {
-        { "/submodels/$metadata", c => c.GetAllSubmodelsMetadataAsync("sem", "short", "cur", Ct, 7, null, null), Content.Metadata, new GetAllSubmodelsRequest("sem", "short", 7, "cur", null, null) },
-        { "/submodels/$value", c => c.GetAllSubmodelsValueOnlyAsync("sem", "short", "cur", Ct, 7, Level.core, Extent.withBlobValue), Content.Value, new GetAllSubmodelsRequest("sem", "short", 7, "cur", Level.core, Extent.withBlobValue) },
-        { "/submodels/$reference", c => c.GetAllSubmodelsReferenceAsync("sem", "short", "cur", Ct, 7, Level.core), Content.Reference, new GetAllSubmodelsRequest("sem", "short", 7, "cur", Level.core, null) },
-        { "/submodels/$path", c => c.GetAllSubmodelsPathAsync("sem", "short", "cur", Ct, 7, Level.core), Content.Path, new GetAllSubmodelsRequest("sem", "short", 7, "cur", Level.core, null) },
+        { "/submodels/$metadata", c => c.GetAllSubmodelsMetadataAsync("sem", "short", 7, "cur", null, null, Ct), Content.Metadata, new GetAllSubmodelsRequest("sem", "short", 7, "cur", null, null) },
+        { "/submodels/$value", c => c.GetAllSubmodelsValueOnlyAsync("sem", "short", 7, "cur", Level.core, Extent.withBlobValue, Ct), Content.Value, new GetAllSubmodelsRequest("sem", "short", 7, "cur", Level.core, Extent.withBlobValue) },
+        { "/submodels/$reference", c => c.GetAllSubmodelsReferenceAsync("sem", "short", 7, "cur", Level.core, Ct), Content.Reference, new GetAllSubmodelsRequest("sem", "short", 7, "cur", Level.core, null) },
+        { "/submodels/$path", c => c.GetAllSubmodelsPathAsync("sem", "short", 7, "cur", Level.core, Ct), Content.Path, new GetAllSubmodelsRequest("sem", "short", 7, "cur", Level.core, null) },
 
-        { "/submodels/{id}/$metadata", c => c.GetSubmodelMetadataAsync("id", Ct, null, null), Content.Metadata, new GetSubmodelRequest("id", null, null) },
-        { "/submodels/{id}/$value", c => c.GetSubmodelValueOnlyAsync("id", Ct, Level.core, Extent.withBlobValue), Content.Value, new GetSubmodelRequest("id", Level.core, Extent.withBlobValue) },
-        { "/submodels/{id}/$reference", c => c.GetSubmodelReferenceAsync("id", Ct, Level.core), Content.Reference, new GetSubmodelRequest("id", Level.core, null) },
-        { "/submodels/{id}/$path", c => c.GetSubmodelPathAsync("id", Ct, Level.core), Content.Path, new GetSubmodelRequest("id", Level.core, null) },
+        { "/submodels/{id}/$metadata", c => c.GetSubmodelMetadataAsync("id", null, null, Ct), Content.Metadata, new GetSubmodelRequest("id", null, null) },
+        { "/submodels/{id}/$value", c => c.GetSubmodelValueOnlyAsync("id", Level.core, Extent.withBlobValue, Ct), Content.Value, new GetSubmodelRequest("id", Level.core, Extent.withBlobValue) },
+        { "/submodels/{id}/$reference", c => c.GetSubmodelReferenceAsync("id", Level.core, Ct), Content.Reference, new GetSubmodelRequest("id", Level.core, null) },
+        { "/submodels/{id}/$path", c => c.GetSubmodelPathAsync("id", Level.core, Ct), Content.Path, new GetSubmodelRequest("id", Level.core, null) },
 
-        { "/submodels/{id}/submodel-elements/$metadata", c => c.GetAllSubmodelElementsMetadataAsync("id", "cur", Ct, 7, null, null), Content.Metadata, new GetAllSubmodelElementsRequest("id", 7, "cur", null, null) },
-        { "/submodels/{id}/submodel-elements/$value", c => c.GetAllSubmodelElementsValueOnlyAsync("id", "cur", Ct, 7, Level.core, Extent.withBlobValue), Content.Value, new GetAllSubmodelElementsRequest("id", 7, "cur", Level.core, Extent.withBlobValue) },
-        { "/submodels/{id}/submodel-elements/$reference", c => c.GetAllSubmodelElementsReferenceAsync("id", "cur", Ct, 7, Level.core), Content.Reference, new GetAllSubmodelElementsRequest("id", 7, "cur", Level.core, null) },
-        { "/submodels/{id}/submodel-elements/$path", c => c.GetAllSubmodelElementsPathAsync("id", "cur", Ct, 7, Level.core), Content.Path, new GetAllSubmodelElementsRequest("id", 7, "cur", Level.core, null) },
+        { "/submodels/{id}/submodel-elements/$metadata", c => c.GetAllSubmodelElementsMetadataAsync("id", 7, "cur", null, null, Ct), Content.Metadata, new GetAllSubmodelElementsRequest("id", 7, "cur", null, null) },
+        { "/submodels/{id}/submodel-elements/$value", c => c.GetAllSubmodelElementsValueOnlyAsync("id", 7, "cur", Level.core, Extent.withBlobValue, Ct), Content.Value, new GetAllSubmodelElementsRequest("id", 7, "cur", Level.core, Extent.withBlobValue) },
+        { "/submodels/{id}/submodel-elements/$reference", c => c.GetAllSubmodelElementsReferenceAsync("id", 7, "cur", Level.core, Ct), Content.Reference, new GetAllSubmodelElementsRequest("id", 7, "cur", Level.core, null) },
+        { "/submodels/{id}/submodel-elements/$path", c => c.GetAllSubmodelElementsPathAsync("id", 7, "cur", Level.core, Ct), Content.Path, new GetAllSubmodelElementsRequest("id", 7, "cur", Level.core, null) },
 
-        { "/submodels/{id}/submodel-elements/{path}/$metadata", c => c.GetSubmodelElementMetadataAsync("id", "path", Ct, null, null), Content.Metadata, new GetSubmodelElementRequest("id", "path", null, null) },
-        { "/submodels/{id}/submodel-elements/{path}/$value", c => c.GetSubmodelElementValueOnlyAsync("id", "path", Ct, Level.core, Extent.withBlobValue), Content.Value, new GetSubmodelElementRequest("id", "path", Level.core, Extent.withBlobValue) },
-        { "/submodels/{id}/submodel-elements/{path}/$reference", c => c.GetSubmodelElementReferenceAsync("id", "path", Ct, Level.core), Content.Reference, new GetSubmodelElementRequest("id", "path", Level.core, null) },
-        { "/submodels/{id}/submodel-elements/{path}/$path", c => c.GetSubmodelElementPathAsync("id", "path", Ct, Level.core), Content.Path, new GetSubmodelElementRequest("id", "path", Level.core, null) }
+        { "/submodels/{id}/submodel-elements/{path}/$metadata", c => c.GetSubmodelElementMetadataAsync("id", "path", null, null, Ct), Content.Metadata, new GetSubmodelElementRequest("id", "path", null, null) },
+        { "/submodels/{id}/submodel-elements/{path}/$value", c => c.GetSubmodelElementValueOnlyAsync("id", "path", Level.core, Extent.withBlobValue, Ct), Content.Value, new GetSubmodelElementRequest("id", "path", Level.core, Extent.withBlobValue) },
+        { "/submodels/{id}/submodel-elements/{path}/$reference", c => c.GetSubmodelElementReferenceAsync("id", "path", Level.core, Ct), Content.Reference, new GetSubmodelElementRequest("id", "path", Level.core, null) },
+        { "/submodels/{id}/submodel-elements/{path}/$path", c => c.GetSubmodelElementPathAsync("id", "path", Level.core, Ct), Content.Path, new GetSubmodelElementRequest("id", "path", Level.core, null) }
     };
 
     [Theory]
@@ -88,7 +88,7 @@ public class SubmodelRepositoryContentModifierControllerTests
     {
         _ = _handler.GetSubmodelElementContent(Arg.Any<GetSubmodelElementRequest>(), Arg.Any<Content>(), Arg.Any<CancellationToken>()).Returns((JsonNode?)null);
 
-        var result = await _sut.GetSubmodelElementValueOnlyAsync("id", "path", Ct);
+        var result = await _sut.GetSubmodelElementValueOnlyAsync("id", "path", cancellationToken: Ct);
 
         var jsonResult = Assert.IsType<JsonResult>(result);
         Assert.Null(jsonResult.Value);
@@ -100,7 +100,7 @@ public class SubmodelRepositoryContentModifierControllerTests
         var paths = new JsonArray("A", "A.B");
         _ = _handler.GetSubmodelContent(Arg.Any<GetSubmodelRequest>(), Content.Path, Arg.Any<CancellationToken>()).Returns(paths);
 
-        var result = await _sut.GetSubmodelPathAsync("id", Ct);
+        var result = await _sut.GetSubmodelPathAsync("id", cancellationToken: Ct);
 
         Assert.Same(paths, Assert.IsType<OkObjectResult>(result.Result).Value);
     }
@@ -111,7 +111,7 @@ public class SubmodelRepositoryContentModifierControllerTests
         var paged = new PagedContentDto { Result = new JsonObject { ["Name"] = "A" } };
         _ = _handler.GetAllSubmodelElementsContent(Arg.Any<GetAllSubmodelElementsRequest>(), Content.Value, Arg.Any<CancellationToken>()).Returns(paged);
 
-        var result = await _sut.GetAllSubmodelElementsValueOnlyAsync("id", null, Ct);
+        var result = await _sut.GetAllSubmodelElementsValueOnlyAsync("id", cursor: null, cancellationToken: Ct);
 
         Assert.Same(paged, Assert.IsType<OkObjectResult>(result.Result).Value);
     }

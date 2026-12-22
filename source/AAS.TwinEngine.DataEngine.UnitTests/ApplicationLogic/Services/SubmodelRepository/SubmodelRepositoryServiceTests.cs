@@ -486,6 +486,25 @@ public class SubmodelRepositoryServiceTests
     }
 
     [Fact]
+    public async Task GetAllSubmodelsAsync_SkipsShell_WhenSubmodelRefsCannotBeResolvedForShell()
+    {
+        const string UnknownShellId = "https://example.com/shells/unknown";
+        const string ShellId = "https://example.com/shells/001";
+        const string SubmodelId1 = "https://example.com/submodels/sm-1";
+
+        ArrangeShellsResponse([new ShellDescriptorMetaData { Id = UnknownShellId }, new ShellDescriptorMetaData { Id = ShellId }]);
+        _aasRepositoryTemplateService
+            .GetSubmodelRefByIdAsync(UnknownShellId, Arg.Any<CancellationToken>())
+            .ThrowsAsync(new ShellNotFoundException(UnknownShellId));
+        ArrangeSubmodelRefsForShell(ShellId, [SubmodelId1]);
+        ArrangeSubmodelBuild(SubmodelId1, TestData.CreateFilledSubmodel());
+
+        var result = await _sut.GetAllSubmodelsAsync(null, null, 100, null, CancellationToken.None);
+
+        Assert.Equal(SubmodelId1, Assert.Single(result.Result).Id);
+    }
+
+    [Fact]
     public async Task GetAllSubmodelsAsync_WhenSemanticIdFilterProvided_LooksUpFilteredTemplateId()
     {
         const string SemanticId = "https://example.com/semanticId";
@@ -510,7 +529,7 @@ public class SubmodelRepositoryServiceTests
     }
 
     [Fact]
-    public async Task GetAllSubmodelsAsync_WhenSemanticIdNotFound_ThrowsSubmodelNotFoundException()
+    public async Task GetAllSubmodelsAsync_WhenSemanticIdNotFound_ReturnsEmptyResultWithoutQueryingShells()
     {
         const string SemanticId = "https://example.com/unknown-semantic-id";
         var filter = new SubmodelSearchFilter { SemanticId = SemanticId };
@@ -519,8 +538,12 @@ public class SubmodelRepositoryServiceTests
             .GetFilteredSubmodelTemplateIdAsync(SemanticId, Arg.Any<CancellationToken>())
             .Returns((string?)null);
 
-        await Assert.ThrowsAsync<SubmodelNotFoundException>(() =>
-            _sut.GetAllSubmodelsAsync(filter, null, 100, null, CancellationToken.None));
+        var result = await _sut.GetAllSubmodelsAsync(filter, null, 100, null, CancellationToken.None);
+
+        Assert.Empty(result.Result);
+        Assert.Null(result.PagingMetaData?.Cursor);
+        await _pluginDataHandler.DidNotReceiveWithAnyArgs()
+            .GetDataForShellsByAssetIdsAsync(default!, default, default, default, default);
     }
 
     [Fact]

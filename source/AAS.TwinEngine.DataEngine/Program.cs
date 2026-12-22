@@ -48,7 +48,13 @@ public class Program
         _ = builder.Services.AddAuthorization();
 
         _ = builder.Services.AddControllers()
-            .AddJsonOptions(options => options.JsonSerializerOptions.Converters.Add(new JsonStringEnumConverter()));
+            .AddJsonOptions(options =>
+            {
+                options.JsonSerializerOptions.Converters.Add(new JsonStringEnumConverter());
+                // Keeps internal type names of malformed request bodies out of the IDTA error Result.
+                options.AllowInputFormatterExceptionMessages = false;
+            })
+            .AddIdtaInvalidModelStateResponse();
 
         _ = builder.Services.AddEndpointsApiExplorer();
         _ = builder.Services.AddOpenApiDocument(settings =>
@@ -56,6 +62,8 @@ public class Program
             settings.DocumentName = ApiVersion.ToString();
             settings.Title = ApiTitle;
             settings.OperationProcessors.Add(new ResponseContentTypesOperationProcessor());
+            settings.OperationProcessors.Add(new IdtaResponsesOperationProcessor());
+            settings.OperationProcessors.Add(new IdtaParametersOperationProcessor());
         });
 
         _ = builder.Services.AddApiVersioning(options =>

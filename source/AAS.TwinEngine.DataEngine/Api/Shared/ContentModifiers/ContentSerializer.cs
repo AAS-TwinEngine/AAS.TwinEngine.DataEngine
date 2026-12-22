@@ -44,7 +44,9 @@ public static class ContentSerializer
 
         return content switch
         {
-            Content.Metadata => MetadataSerializer.Serialize(element),
+            Content.Metadata => SupportsMetadata(element)
+                                    ? MetadataSerializer.Serialize(element)
+                                    : throw UnsupportedModifier(content, element),
             Content.Value => ValueOnlySerializer.IsSupported(element)
                                  ? ValueOnlySerializer.SerializeElement(element)
                                  : throw UnsupportedModifier(content, element),
@@ -87,6 +89,10 @@ public static class ContentSerializer
         }.ToModelReference();
 
     private static JsonArray ToJsonArray(IEnumerable<string> values) => new([.. values.Select(value => (JsonNode)JsonValue.Create(value))]);
+
+    // IDTA-01002-3 "Applicability of SerializationModifiers": Operation and Capability only support Normal and Reference when
+    // requested directly. Their metadata is still serialized inside the list $metadata responses.
+    private static bool SupportsMetadata(ISubmodelElement element) => element is not (IOperation or ICapability);
 
     private static InvalidUserInputException UnsupportedModifier(Content content, ISubmodelElement element)
         => new($"Content={content} is not supported for submodel elements of type {element.ToKeyType()}.");

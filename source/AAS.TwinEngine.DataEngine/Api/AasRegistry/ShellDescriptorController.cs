@@ -1,10 +1,12 @@
-﻿using System.Net;
+﻿using System.ComponentModel.DataAnnotations;
+using System.Net;
 
 using AAS.TwinEngine.DataEngine.Api.AasRegistry.Handler;
 using AAS.TwinEngine.DataEngine.Api.AasRegistry.Requests;
 using AAS.TwinEngine.DataEngine.Api.AasRegistry.Responses;
+using AAS.TwinEngine.DataEngine.Api.Shared.OpenApi;
 using AAS.TwinEngine.DataEngine.Api.SubmodelRegistry.Responses;
-using AAS.TwinEngine.DataEngine.ApplicationLogic.Exceptions.Responses;
+using AAS.TwinEngine.DataEngine.ApplicationLogic.Extensions;
 using AAS.TwinEngine.DataEngine.ServiceConfiguration.Config;
 
 using AasCore.Aas3_1;
@@ -26,29 +28,16 @@ public class ShellDescriptorController(
     IShellDescriptorHandler shellDescriptorHandler)
     : ControllerBase
 {
-    /// <summary>
-    /// Returns all Asset Administration Shell Descriptors
-    /// </summary>
-    /// <param name="limit">The maximum number of elements in the response array</param>
-    /// <param name="cursor">A server-generated identifier retrieved from pagingMetadata that specifies from which position the result listing should continue</param>
-    /// <param name="assetKind">The Asset's kind (Instance or Type)</param>
-    /// <param name="assetType">The Asset's type (UTF8-BASE64-URL-encoded)</param>
-    /// <param name="cancellationToken">Cancellation token</param>
-    /// <response code="200">Requested Asset Administration Shell Descriptors</response>
-    /// <response code="400">Bad Request, e.g.the request parameters of the format of the request body is wrong.</response>
-    /// <response code="500">Internal Server Error</response>
-    /// <response code="404">Not Found</response>
     [HttpGet]
-    [ProducesResponseType(typeof(ShellDescriptorsDto), (int)HttpStatusCode.OK)]
-    [ProducesResponseType(typeof(ServiceErrorResponse), (int)HttpStatusCode.NotFound)]
-    [ProducesResponseType(typeof(ServiceErrorResponse), (int)HttpStatusCode.InternalServerError)]
-    [ProducesResponseType(typeof(ServiceErrorResponse), (int)HttpStatusCode.BadRequest)]
+    [OpenApiOperation("GetAllAssetAdministrationShellDescriptors", "Returns all Asset Administration Shell Descriptors", "")]
+    [IdtaErrorResponses(StatusCodes.Status400BadRequest, StatusCodes.Status403Forbidden, StatusCodes.Status500InternalServerError)]
+    [ProducesResponseType(typeof(ShellDescriptorsDto), (int)HttpStatusCode.OK, Description = "Requested Asset Administration Shell Descriptors")]
     public async Task<ActionResult<ShellDescriptorsDto>> GetAllShellDescriptorsAsync(
-        [FromQuery] string? cursor,
-        [FromQuery] AssetKind? assetKind,
-        [FromQuery] string? assetType,
-        CancellationToken cancellationToken,
-        [FromQuery] int limit = GeneralConfig.DefaultPaginationLimit)
+        [FromQuery] [Range(1, PaginationValidationExtensions.MaxRequestedLimit)] int limit = GeneralConfig.DefaultPaginationLimit,
+        [FromQuery] string? cursor = null,
+        [FromQuery] AssetKind? assetKind = null,
+        [FromQuery] [StringLength(2048, MinimumLength = 1)] string? assetType = null,
+        CancellationToken cancellationToken = default)
     {
         logger.LogInformation("Get All ShellDescriptors");
         var request = new GetShellDescriptorsRequest(limit, cursor, assetKind, assetType);
@@ -56,21 +45,11 @@ public class ShellDescriptorController(
         return Ok(response);
     }
 
-    /// <summary>
-    /// Returns a specific Asset Administration Shell Descriptor
-    /// </summary>
-    /// <param name="aasIdentifier">The Asset Administration Shell’s unique id (UTF8-BASE64-URL-encoded)</param>
-    /// <param name="cancellationToken">Cancellation token</param>
-    /// <response code="200">Requested Asset Administration Shell Descriptor</response>
-    /// <response code="400">Bad Request, e.g.the request parameters of the format of the request body is wrong.</response>
-    /// <response code="404">Not Found</response>
-    /// <response code="500">Internal Server Error</response>
     [HttpGet("{aasIdentifier}")]
-    [ProducesResponseType(typeof(ShellDescriptorDto), (int)HttpStatusCode.OK)]
-    [ProducesResponseType(typeof(ServiceErrorResponse), (int)HttpStatusCode.BadRequest)]
-    [ProducesResponseType(typeof(ServiceErrorResponse), (int)HttpStatusCode.NotFound)]
-    [ProducesResponseType(typeof(ServiceErrorResponse), (int)HttpStatusCode.InternalServerError)]
-    public async Task<ActionResult<ShellDescriptorDto>> GetShellDescriptorByIdAsync([FromRoute] string aasIdentifier, CancellationToken cancellationToken)
+    [OpenApiOperation("GetAssetAdministrationShellDescriptorById", "Returns a specific Asset Administration Shell Descriptor", "")]
+    [IdtaErrorResponses(StatusCodes.Status400BadRequest, StatusCodes.Status403Forbidden, StatusCodes.Status404NotFound, StatusCodes.Status500InternalServerError)]
+    [ProducesResponseType(typeof(ShellDescriptorDto), (int)HttpStatusCode.OK, Description = "Requested Asset Administration Shell Descriptor")]
+    public async Task<ActionResult<ShellDescriptorDto>> GetShellDescriptorByIdAsync([FromRoute] string aasIdentifier, CancellationToken cancellationToken = default)
     {
         logger.LogInformation("Get ShellDescriptor");
         var request = new GetShellDescriptorRequest(aasIdentifier);
@@ -78,27 +57,15 @@ public class ShellDescriptorController(
         return Ok(response);
     }
 
-    /// <summary>
-    /// Returns all Submodel Descriptors
-    /// </summary>
-    /// <param name="aasIdentifier">The Asset Administration Shell's unique id (UTF8-BASE64-URL-encoded)</param>
-    /// <param name="limit">The maximum number of elements in the response array</param>
-    /// <param name="cursor">A server-generated identifier retrieved from pagingMetadata that specifies from which position the result listing should continue</param>
-    /// <param name="cancellationToken">Cancellation token</param>
-    /// <response code="200">Requested Submodel Descriptors</response>
-    /// <response code="400">Bad Request, e.g. the request parameters of the format of the request body is wrong.</response>
-    /// <response code="404">Not Found</response>
-    /// <response code="500">Internal Server Error</response>
     [HttpGet("{aasIdentifier}/submodel-descriptors")]
-    [ProducesResponseType(typeof(SubmodelDescriptorsDto), (int)HttpStatusCode.OK)]
-    [ProducesResponseType(typeof(ServiceErrorResponse), (int)HttpStatusCode.BadRequest)]
-    [ProducesResponseType(typeof(ServiceErrorResponse), (int)HttpStatusCode.NotFound)]
-    [ProducesResponseType(typeof(ServiceErrorResponse), (int)HttpStatusCode.InternalServerError)]
+    [OpenApiOperation("GetAllSubmodelDescriptorsThroughSuperpath", "Returns all Submodel Descriptors", "")]
+    [IdtaErrorResponses(StatusCodes.Status400BadRequest, StatusCodes.Status403Forbidden, StatusCodes.Status404NotFound, StatusCodes.Status500InternalServerError)]
+    [ProducesResponseType(typeof(SubmodelDescriptorsDto), (int)HttpStatusCode.OK, Description = "Requested Submodel Descriptors")]
     public async Task<ActionResult<SubmodelDescriptorsDto>> GetAllSubmodelDescriptorsByAasIdAsync(
         [FromRoute] string aasIdentifier,
-        [FromQuery] string? cursor,
-        CancellationToken cancellationToken,
-        [FromQuery] int limit = GeneralConfig.DefaultPaginationLimit)
+        [FromQuery] [Range(1, PaginationValidationExtensions.MaxRequestedLimit)] int limit = GeneralConfig.DefaultPaginationLimit,
+        [FromQuery] string? cursor = null,
+        CancellationToken cancellationToken = default)
     {
         logger.LogInformation("Get All Submodel Descriptors through superpath for AAS");
         var request = new GetSubmodelDescriptorsByAasRequest(aasIdentifier, limit, cursor);
@@ -106,25 +73,14 @@ public class ShellDescriptorController(
         return Ok(response);
     }
 
-    /// <summary>
-    /// Returns a specific Submodel Descriptor
-    /// </summary>
-    /// <param name="aasIdentifier">The Asset Administration Shell's unique id (UTF8-BASE64-URL-encoded)</param>
-    /// <param name="submodelIdentifier">The Submodel's unique id (UTF8-BASE64-URL-encoded)</param>
-    /// <param name="cancellationToken">Cancellation token</param>
-    /// <response code="200">Requested Submodel Descriptor</response>
-    /// <response code="400">Bad Request, e.g. the request parameters of the format of the request body is wrong.</response>
-    /// <response code="404">Not Found</response>
-    /// <response code="500">Internal Server Error</response>
     [HttpGet("{aasIdentifier}/submodel-descriptors/{submodelIdentifier}")]
-    [ProducesResponseType(typeof(SubmodelDescriptorDto), (int)HttpStatusCode.OK)]
-    [ProducesResponseType(typeof(ServiceErrorResponse), (int)HttpStatusCode.BadRequest)]
-    [ProducesResponseType(typeof(ServiceErrorResponse), (int)HttpStatusCode.NotFound)]
-    [ProducesResponseType(typeof(ServiceErrorResponse), (int)HttpStatusCode.InternalServerError)]
+    [OpenApiOperation("GetSubmodelDescriptorByIdThroughSuperpath", "Returns a specific Submodel Descriptor", "")]
+    [IdtaErrorResponses(StatusCodes.Status400BadRequest, StatusCodes.Status403Forbidden, StatusCodes.Status404NotFound, StatusCodes.Status500InternalServerError)]
+    [ProducesResponseType(typeof(SubmodelDescriptorDto), (int)HttpStatusCode.OK, Description = "Requested Submodel Descriptor")]
     public async Task<ActionResult<SubmodelDescriptorDto>> GetSubmodelDescriptorByAasIdAsync(
         [FromRoute] string aasIdentifier,
         [FromRoute] string submodelIdentifier,
-        CancellationToken cancellationToken)
+        CancellationToken cancellationToken = default)
     {
         logger.LogInformation("Get Submodel Descriptor through superpath for AAS");
         var request = new GetSubmodelDescriptorByAasRequest(aasIdentifier, submodelIdentifier);
