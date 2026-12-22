@@ -144,7 +144,7 @@ services:
 
   basyx_configuration_source:
     container_name: basyx_configuration_source
-    image: eclipsebasyx/basyxconfigurationservice-go:1.0.12
+    image: eclipsebasyx/basyxconfigurationservice-go:1.1.7
     environment:
       - POSTGRES_HOST=postgres
       - POSTGRES_PORT=5432
@@ -162,7 +162,7 @@ services:
 
   # Pre-seeded with the DPP submodel/shell templates — this is what DataEngine exports FROM.
   source-registry-repository:
-    image: eclipsebasyx/aasenvironment-go:1.0.12
+    image: eclipsebasyx/aasenvironment-go:1.1.7
     container_name: source-registry-repository
     command: ["/app/aasenvironmentservice"]
     volumes:
@@ -203,7 +203,7 @@ services:
   # ---------------------------------------------------------------------------
   basyx_configuration_target:
     container_name: basyx_configuration_target
-    image: eclipsebasyx/basyxconfigurationservice-go:1.0.12
+    image: eclipsebasyx/basyxconfigurationservice-go:1.1.7
     environment:
       - POSTGRES_HOST=postgres
       - POSTGRES_PORT=5432
@@ -222,7 +222,7 @@ services:
   target-registry-repository:
     ports:
     - "8092:8082" 
-    image: eclipsebasyx/aasenvironment-go:1.0.12
+    image: eclipsebasyx/aasenvironment-go:1.1.7
     container_name: target-registry-repository
     command: ["/app/aasenvironmentservice"]
     volumes:
@@ -268,7 +268,7 @@ services:
   # It reads the target database directly and does not call DataEngine.
   # ---------------------------------------------------------------------------
   dpp-api:
-    image: eclipsebasyx/dppapi-go:1.0.12
+    image: eclipsebasyx/dppapi-go:1.1.7
     container_name: dpp-api
     environment:
       - SERVER_PORT=8083
@@ -307,7 +307,7 @@ services:
       - twinengine-network
 
   aas-ui-target:
-    image: eclipsebasyx/aas-gui:v2-261013
+    image: eclipsebasyx/aas-gui:v2-261215
     container_name: aas-ui-target
     volumes:
       - ../shared/logo:/usr/src/app/dist/Logo
@@ -329,7 +329,7 @@ services:
       - twinengine-network
 
   nginx:
-    image: nginx:1.31.6
+    image: nginx:1.31.11
     container_name: nginx
     ports:
       - "8080:80"
@@ -456,7 +456,7 @@ services:
       - twinengine-network
 
   pgadmin:
-    image: dpage/pgadmin4:9.16
+    image: dpage/pgadmin4:9.20.0
     container_name: pgadmin
     ports:
       - "8081:80"

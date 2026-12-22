@@ -129,11 +129,11 @@ The docker-compose setup includes the following services, all running on a share
 
 | Service                          | Port | Image                                              | Purpose                               |
 | -------------------------------- | ---- | -------------------------------------------------- | ------------------------------------- |
-| **nginx**                        | 8080 | `nginx:1.31.6`                                     | API Gateway & Web UI proxy            |
+| **nginx**                        | 8080 | `nginx:1.31.11`                                     | API Gateway & Web UI proxy            |
 | **twinengine-dataengine**        | -    | `ghcr.io/aas-twinengine/dataengine:v1.3.0`         | Main TwinEngine DataEngine service    |
-| **template-registry-repository** | -    | `eclipsebasyx/aasenvironment-go:1.0.12`            | AAS Environment & Submodel repository |
+| **template-registry-repository** | -    | `eclipsebasyx/aasenvironment-go:1.1.7`            | AAS Environment & Submodel repository |
 | **dpp-plugin**                   | -    | `ghcr.io/aas-twinengine/plugindpp:v1.3.0`          | Digital Product Passport Plugin       |
-| **basyx_configuration**          | -    | `eclipsebasyx/basyxconfigurationservice-go:1.0.12` | AAS environment configuration service |
+| **basyx_configuration**          | -    | `eclipsebasyx/basyxconfigurationservice-go:1.1.7` | AAS environment configuration service |
 | **aas-web-ui**                   | -    | `eclipsebasyx/aas-gui:v2-260801`                   | Web User Interface (served via nginx) |
 
 ### Infrastructure Services
@@ -141,7 +141,7 @@ The docker-compose setup includes the following services, all running on a share
 | Service      | Port | Image                 | Purpose                                 |
 | ------------ | ---- | --------------------- | --------------------------------------- |
 | **postgres** | -    | `postgres:16-alpine`  | Relational database for plugin data     |
-| **pgadmin**  | 8081 | `dpage/pgadmin4:9.16` | Web UI for managing PostgreSQL database |
+| **pgadmin**  | 8081 | `dpage/pgadmin4:9.20.0` | Web UI for managing PostgreSQL database |
 
 ## Creating/Changing Your AAS-Data
 

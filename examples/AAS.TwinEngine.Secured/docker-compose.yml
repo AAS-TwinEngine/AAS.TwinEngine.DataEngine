@@ -7,7 +7,7 @@ volumes:
 
 services:
   nginx:
-    image: nginx:1.31.6
+    image: nginx:1.31.11
     container_name: nginx
     ports:
       - "8080:80"
@@ -156,7 +156,7 @@ services:
       - twinengine-network
 
   template-repository-registry:
-    image: eclipsebasyx/aasenvironment-go:1.0.12
+    image: eclipsebasyx/aasenvironment-go:1.1.7
     container_name: template-repository-registry
     pull_policy: always
     command: ["/app/aasenvironmentservice"]
@@ -200,7 +200,7 @@ services:
 
   basyx_configuration:
     container_name: basyx_configuration
-    image: eclipsebasyx/basyxconfigurationservice-go:1.0.12
+    image: eclipsebasyx/basyxconfigurationservice-go:1.1.7
     pull_policy: always
     environment:
       - POSTGRES_HOST=postgres
@@ -218,7 +218,7 @@ services:
       - twinengine-network
 
   aas-web-ui:
-    image: eclipsebasyx/aas-gui:v2-261013
+    image: eclipsebasyx/aas-gui:v2-261215
     container_name: aas-ui
     volumes:
       - ../shared/logo:/usr/src/app/dist/Logo
@@ -251,7 +251,7 @@ services:
       - twinengine-network
 
   keycloak:
-    image: keycloak/keycloak:26.0.6
+    image: keycloak/keycloak:26.8.4
     container_name: keycloak
     environment:
       - KC_DB=postgres
@@ -316,7 +316,7 @@ services:
       - twinengine-network
 
   pgadmin:
-    image: dpage/pgadmin4:9.16
+    image: dpage/pgadmin4:9.20.0
     container_name: pgadmin
     ports:
       - "8081:80"
