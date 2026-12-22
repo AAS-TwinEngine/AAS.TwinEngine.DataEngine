@@ -339,10 +339,11 @@ public class ExportBackgroundServiceTests
 
         using var stoppingCts = new CancellationTokenSource();
         stoppingCts.Cancel();
+        var exception = new OperationCanceledException(stoppingCts.Token);
 
         var runner = Substitute.For<IExportRunner>();
         runner.RunAsync(Arg.Any<CancellationToken>())
-            .Returns<Task<ExportRunResult>>(_ => throw new OperationCanceledException(stoppingCts.Token));
+            .Returns<Task<ExportRunResult>>(_ => throw exception);
 
         var scope = Substitute.For<IServiceScope>();
         var scopedProvider = Substitute.For<IServiceProvider>();
@@ -361,6 +362,9 @@ public class ExportBackgroundServiceTests
 
         // Assert
         releaser.Received(1).Dispose();
+        var log = Assert.Single(_logger.ReceivedCalls(), call =>
+            call.GetMethodInfo().Name == nameof(ILogger.Log) && Equals(call.GetArguments()[0], LogLevel.Information));
+        Assert.Same(exception, log.GetArguments()[3]);
         Assert.DoesNotContain(_logger.ReceivedCalls(), call =>
             call.GetMethodInfo().Name == nameof(ILogger.Log) && Equals(call.GetArguments()[0], LogLevel.Critical));
     }

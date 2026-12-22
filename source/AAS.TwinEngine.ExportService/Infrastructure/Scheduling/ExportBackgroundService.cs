@@ -113,9 +113,9 @@ public sealed class ExportBackgroundService(
                 progress.EntityKind?.ToString() ?? "N/A", progress.BatchNumber?.ToString(CultureInfo.InvariantCulture) ?? "N/A",
                 progress.ElapsedSeconds);
         }
-        catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested)
+        catch (OperationCanceledException ex) when (stoppingToken.IsCancellationRequested)
         {
-            _logger.LogInformation("Export run {RunId} cancelled because the host is stopping.", progress.RunId);
+            _logger.LogInformation(ex, "Export run {RunId} cancelled because the host is stopping.", progress.RunId);
         }
         catch (Exception ex)
         {

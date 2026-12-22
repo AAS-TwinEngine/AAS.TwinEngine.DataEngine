@@ -107,7 +107,7 @@ DataEngine, the DPP Plugin and the Export Service send traces, logs and metrics 
 | DPP retrieval returns `404` | Check that the first export has finished and that the DPP metadata, shell IDs and submodels match the configured mappings |
 | Swagger reports CORS or `Failed to fetch` | In Swagger, use the server `http://localhost:8083`. Port `8080` is the AAS gateway |
 | Target repository is unhealthy | `docker compose logs target-registry-repository basyx_configuration_target postgres`, and wait for database initialization |
-| Export Service does not start | `docker compose ps`; make sure `postgres` is healthy and `target-registry-repository` has started |
+| Export Service does not start | `docker compose ps`; make sure `postgres` and `target-registry-repository` are healthy |
 | Port already in use | Change the host-side port mapping in `docker-compose.yml` |
 
 ## More Information

@@ -20,6 +20,9 @@ public sealed class PhaseExecutor(
     ILogger<PhaseExecutor> logger,
     ExportRunProgress progress) : IPhaseExecutor
 {
+    private const string StateStoreUpdateFailureStep = "StateStoreUpdate";
+    private const string TargetWriteFailureStep = "TargetWrite";
+
     private readonly ISourceEntityReader _sourceReader = sourceReader;
     private readonly ITargetEntityWriter _targetWriter = targetWriter;
     private readonly IStateStore _stateStore = stateStore;
@@ -70,9 +73,9 @@ public sealed class PhaseExecutor(
             _logger.LogWarning("{Phase} phase {EntityKind} cancelled. DurationSeconds={DurationSeconds:F2}s.", phase, kind, elapsed.Elapsed.TotalSeconds);
             throw;
         }
-        catch (Exception ex)
+        catch (Exception)
         {
-            _logger.LogError(ex, "{Phase} phase {EntityKind} failed at {FailureStep}. DurationSeconds={DurationSeconds:F2}s.", phase, kind, failureStep, elapsed.Elapsed.TotalSeconds);
+            _logger.LogError("{Phase} phase {EntityKind} failed at {FailureStep}. DurationSeconds={DurationSeconds:F2}s.", phase, kind, failureStep, elapsed.Elapsed.TotalSeconds);
             throw;
         }
     }
@@ -102,7 +105,7 @@ public sealed class PhaseExecutor(
             }
             catch (Exception ex) when (ex is not OperationCanceledException)
             {
-                _logger.LogError(ex, "Failed at {FailureStep} for {Phase} source batch {BatchNumber} for {EntityKind}.", "SourceFetch", phase, batchNumber + 1, kind);
+                _logger.LogError("Failed at {FailureStep} for {Phase} source batch {BatchNumber} for {EntityKind}.", "SourceFetch", phase, batchNumber + 1, kind);
                 throw;
             }
 
@@ -137,7 +140,7 @@ public sealed class PhaseExecutor(
             }
             catch (Exception ex) when (ex is not OperationCanceledException)
             {
-                _logger.LogError(ex, "Failed to process {Phase} batch {BatchNumber} for {EntityKind}.", phase, batchNumber, kind);
+                _logger.LogError("Failed to process {Phase} batch {BatchNumber} for {EntityKind}.", phase, batchNumber, kind);
                 throw;
             }
 
@@ -229,9 +232,9 @@ public sealed class PhaseExecutor(
             var outcome = await ApplyAsync(decision, execution, cancellationToken).ConfigureAwait(false);
             counters.Record(outcome);
         }
-        catch (OperationCanceledException ex) when (cancellationToken.IsCancellationRequested)
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
         {
-            _logger.LogWarning(ex,
+            _logger.LogWarning(
                 "Cancelled {Operation} {EntityKind} {Identifier} at {FailureStep}. BatchNumber={BatchNumber}; the target or state may already have changed.",
                 decision.Operation, kind, decision.Identifier, execution.FailureStep, batchNumber);
             throw;
@@ -280,7 +283,7 @@ public sealed class PhaseExecutor(
 
             case ExportOperation.Update:
                 await _targetWriter.UpdateAsync(decision.Kind, decision.SourceEntity!, cancellationToken).ConfigureAwait(false);
-                execution.FailureStep = "StateStoreUpdate";
+                execution.FailureStep = StateStoreUpdateFailureStep;
                 await RecordOwnershipAsync(decision, cancellationToken).ConfigureAwait(false);
                 return AppliedOutcome.Updated;
 
@@ -308,7 +311,7 @@ public sealed class PhaseExecutor(
             execution.FailureStep = "StateStoreRead";
             if (!await CanAdoptConflictingEntityAsync(decision, cancellationToken).ConfigureAwait(false))
             {
-                execution.FailureStep = "TargetWrite";
+                execution.FailureStep = TargetWriteFailureStep;
                 _logger.LogWarning(
                     ex,
                     "Create for {EntityKind} {Identifier} conflicts with an existing target entity that is not exporter-managed. " +
@@ -318,15 +321,15 @@ public sealed class PhaseExecutor(
                 throw;
             }
 
-            execution.FailureStep = "TargetWrite";
+            execution.FailureStep = TargetWriteFailureStep;
             await _targetWriter.UpdateAsync(decision.Kind, decision.SourceEntity!, cancellationToken).ConfigureAwait(false);
-            execution.FailureStep = "StateStoreUpdate";
+            execution.FailureStep = StateStoreUpdateFailureStep;
             await RecordOwnershipAsync(decision, cancellationToken).ConfigureAwait(false);
             _logger.LogDebug("Reconciled {EntityKind} {Identifier} and recorded ownership.", decision.Kind, decision.Identifier);
             return AppliedOutcome.Reconciled;
         }
 
-        execution.FailureStep = "StateStoreUpdate";
+        execution.FailureStep = StateStoreUpdateFailureStep;
         await RecordOwnershipAsync(decision, cancellationToken).ConfigureAwait(false);
         return AppliedOutcome.Created;
     }
@@ -392,9 +395,9 @@ public sealed class PhaseExecutor(
             return AppliedOutcome.Skipped;
         }
 
-        execution.FailureStep = "TargetWrite";
+        execution.FailureStep = TargetWriteFailureStep;
         await _targetWriter.DeleteAsync(decision.Kind, decision.Identifier, cancellationToken).ConfigureAwait(false);
-        execution.FailureStep = "StateStoreUpdate";
+        execution.FailureStep = StateStoreUpdateFailureStep;
         await _stateStore.DeleteAsync(decision.Kind, decision.Identifier, cancellationToken).ConfigureAwait(false);
 
         _logger.LogInformation(
@@ -419,7 +422,7 @@ public sealed class PhaseExecutor(
 
     private sealed class EntityExecutionContext
     {
-        public string FailureStep { get; set; } = "TargetWrite";
+        public string FailureStep { get; set; } = TargetWriteFailureStep;
     }
 
     private sealed class PhaseCounters

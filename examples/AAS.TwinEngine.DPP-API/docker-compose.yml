@@ -363,7 +363,7 @@ services:
       nginx:
         condition: service_started
       target-registry-repository:
-        condition: service_started
+        condition: service_healthy
       otel-lgtm:
         condition: service_started
     restart: always

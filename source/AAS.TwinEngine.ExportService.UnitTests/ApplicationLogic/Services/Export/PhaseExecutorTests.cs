@@ -84,16 +84,21 @@ public class PhaseExecutorTests
     [InlineData(true, "Deletion")]
     public async Task ExecuteAsync_WhenPhaseFails_LogsElapsedTimeAndPropagatesFailure(bool deletionsOnly, string phase)
     {
+        var exception = new SourceUnavailableException("state load failed");
         _stateStore.LoadAsync(EntityKind.Submodel, Arg.Any<CancellationToken>())
-            .ThrowsAsync(new SourceUnavailableException("state load failed"));
+            .ThrowsAsync(exception);
 
-        await Assert.ThrowsAsync<SourceUnavailableException>(() => deletionsOnly
+        var thrown = await Assert.ThrowsAsync<SourceUnavailableException>(() => deletionsOnly
             ? CreateSut().ExecuteDeletionsAsync(EntityKind.Submodel, CancellationToken.None)
             : CreateSut().ExecuteAsync(EntityKind.Submodel, CancellationToken.None));
 
+        Assert.Same(exception, thrown);
         var log = Assert.Single(LogStates(), state => Has(state, "Phase", phase) && Has(state, "EntityKind", EntityKind.Submodel) &&
             Has(state, "FailureStep", "StateStoreRead") && state.Any(property => property.Key == "DurationSeconds"));
         Assert.True(Assert.IsType<double>(Assert.Single(log, property => property.Key == "DurationSeconds").Value) >= 0);
+        var logCall = Assert.Single(_logger.ReceivedCalls(), call =>
+            call.GetMethodInfo().Name == nameof(ILogger.Log) && ReferenceEquals(call.GetArguments()[2], log));
+        Assert.Null(logCall.GetArguments()[3]);
     }
 
     [Fact]
@@ -172,10 +177,16 @@ public class PhaseExecutorTests
         var active = Assert.IsType<PhaseResult>(progress.GetActivePhaseResult());
         Assert.Equal(step == "Write" ? 1 : 0, active.Created);
         Assert.Equal(0, active.Failed);
-        if (step == "Write")
+        if (step is "Write" or "Verification")
         {
-            Assert.Contains(LogStates(), state => Has(state, "Identifier", second.Identifier) &&
-                Has(state, "FailureStep", "TargetWrite") && Has(state, "BatchNumber", 1));
+            var identifier = step == "Write" ? second.Identifier : first.Identifier;
+            var failureStep = step == "Write" ? "TargetWrite" : "DeletionVerification";
+            var log = Assert.Single(LogStates(), state => Has(state, "Identifier", identifier) &&
+                Has(state, "FailureStep", failureStep));
+            Assert.Contains(log, property => property.Key == "BatchNumber" && Equals(property.Value, batch));
+            var logCall = Assert.Single(_logger.ReceivedCalls(), call =>
+                call.GetMethodInfo().Name == nameof(ILogger.Log) && ReferenceEquals(call.GetArguments()[2], log));
+            Assert.Null(logCall.GetArguments()[3]);
         }
     }
 
@@ -251,8 +262,11 @@ public class PhaseExecutorTests
             ? sut.ExecuteDeletionsAsync(EntityKind.Shell, CancellationToken.None)
             : sut.ExecuteAsync(EntityKind.Shell, CancellationToken.None));
 
-        Assert.Contains(LogStates(), log => Has(log, "BatchNumber", 2) && Has(log, "Phase", phase) &&
+        var log = Assert.Single(LogStates(), log => Has(log, "BatchNumber", 2) && Has(log, "Phase", phase) &&
             Has(log, "EntityKind", EntityKind.Shell) && Has(log, "FailureStep", "SourceFetch"));
+        var logCall = Assert.Single(_logger.ReceivedCalls(), call =>
+            call.GetMethodInfo().Name == nameof(ILogger.Log) && ReferenceEquals(call.GetArguments()[2], log));
+        Assert.Null(logCall.GetArguments()[3]);
     }
 
     [Theory]
@@ -383,16 +397,21 @@ public class PhaseExecutorTests
     [Fact]
     public async Task ExecuteAsync_WhenBatchDecisionFails_LogsBatchBeforePropagating()
     {
+        var exception = new InvalidOperationException("decision failed");
         _sourceReader.ReadAllAsync(EntityKind.Shell, Arg.Any<CancellationToken>())
             .Returns(new[] { new SourceEntity("shell-1", "{\"id\":\"shell-1\"}") });
         _stateStore.LoadAsync(EntityKind.Shell, Arg.Any<CancellationToken>()).Returns(Array.Empty<ExportedEntity>());
         _decisionMaker.Decide(EntityKind.Shell, Arg.Any<IReadOnlyList<SourceEntity>>(), Arg.Any<IReadOnlyList<ExportedEntity>>())
-            .Throws(new InvalidOperationException("decision failed"));
+            .Throws(exception);
 
-        await Assert.ThrowsAsync<InvalidOperationException>(() => CreateSut().ExecuteAsync(EntityKind.Shell, CancellationToken.None));
+        var thrown = await Assert.ThrowsAsync<InvalidOperationException>(() => CreateSut().ExecuteAsync(EntityKind.Shell, CancellationToken.None));
 
-        Assert.Contains(LogStates(), log => Has(log, "Phase", "Forward") && Has(log, "BatchNumber", 1)
+        Assert.Same(exception, thrown);
+        var log = Assert.Single(LogStates(), log => Has(log, "Phase", "Forward") && Has(log, "BatchNumber", 1)
             && Has(log, "EntityKind", EntityKind.Shell) && log.Any(property => property.Key == "{OriginalFormat}" && property.Value?.ToString()?.Contains("Failed", StringComparison.Ordinal) == true));
+        var logCall = Assert.Single(_logger.ReceivedCalls(), call =>
+            call.GetMethodInfo().Name == nameof(ILogger.Log) && ReferenceEquals(call.GetArguments()[2], log));
+        Assert.Null(logCall.GetArguments()[3]);
     }
 
     private IEnumerable<IReadOnlyList<KeyValuePair<string, object?>>> LogStates() =>
