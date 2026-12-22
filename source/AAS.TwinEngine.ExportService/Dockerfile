@@ -27,7 +27,7 @@ COPY --from=build /App/sbom/bom.xml /sbom_application.cyclonedx.xml
 # Create final image containing application
 FROM mcr.microsoft.com/dotnet/aspnet:10.0.15-alpine3.24@sha256:21c3f9798416cba4c0576a947c286231cb71ea2884896cb968253f5c9668f930
 # Install time zone data and pull patched Alpine packages (e.g. OpenSSL, BusyBox) until they are included in the base image
-RUN apk add --no-cache tzdata \
+RUN apk add --no-cache tzdata krb5-libs \
     && apk upgrade --no-cache
 USER app
 WORKDIR /App

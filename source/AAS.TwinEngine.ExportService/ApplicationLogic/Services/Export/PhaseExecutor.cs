@@ -1,5 +1,4 @@
-﻿using System.Collections.Concurrent;
-using System.Diagnostics;
+﻿using System.Diagnostics;
 
 using AAS.TwinEngine.ExportService.ApplicationLogic.Exceptions;
 using AAS.TwinEngine.ExportService.ApplicationLogic.Observability;
@@ -124,7 +123,7 @@ public sealed class PhaseExecutor(
             var deletedBefore = counters.Deleted;
             var skippedBefore = counters.Skipped;
             var failedBefore = counters.Failed;
-            var reconciledIdentifiers = new ConcurrentQueue<string>();
+            var reconciledBefore = counters.Reconciled;
             try
             {
                 if (sourceIdentifiers is not null)
@@ -133,7 +132,7 @@ public sealed class PhaseExecutor(
                 }
                 else
                 {
-                    await ProcessForwardPageAsync(kind, batchNumber, page, stateByIdentifier, parallelOptions, counters, reconciledIdentifiers).ConfigureAwait(false);
+                    await ProcessForwardPageAsync(kind, batchNumber, page, stateByIdentifier, parallelOptions, counters).ConfigureAwait(false);
                 }
             }
             catch (Exception ex) when (ex is not OperationCanceledException)
@@ -143,10 +142,10 @@ public sealed class PhaseExecutor(
             }
 
             _logger.LogInformation(
-                "{Phase} batch {BatchNumber} for {EntityKind} finished: EntityCount={EntityCount} TotalRead={TotalRead} Created={Created} Updated={Updated} Deleted={Deleted} Skipped={Skipped} Failed={Failed} Reconciled={Reconciled} ReconciledIds={@ReconciledIds} DurationMs={DurationMs}.",
+                "{Phase} batch {BatchNumber} for {EntityKind} finished: EntityCount={EntityCount} TotalRead={TotalRead} Created={Created} Updated={Updated} Deleted={Deleted} Skipped={Skipped} Failed={Failed} Reconciled={Reconciled} DurationMs={DurationMs}.",
                 phase, batchNumber, kind, page.Count, totalEntities, counters.Created - createdBefore, counters.Updated - updatedBefore,
                 counters.Deleted - deletedBefore, counters.Skipped - skippedBefore, counters.Failed - failedBefore,
-                reconciledIdentifiers.Count, reconciledIdentifiers.ToArray(), elapsed.ElapsedMilliseconds);
+                counters.Reconciled - reconciledBefore, elapsed.ElapsedMilliseconds);
         }
     }
 
@@ -171,8 +170,7 @@ public sealed class PhaseExecutor(
         IReadOnlyList<SourceEntity> page,
         IReadOnlyDictionary<string, ExportedEntity> stateByIdentifier,
         ParallelOptions parallelOptions,
-        PhaseCounters counters,
-        ConcurrentQueue<string> reconciledIdentifiers)
+        PhaseCounters counters)
     {
         var pageState = new List<ExportedEntity>(page.Count);
         foreach (var source in page)
@@ -190,7 +188,7 @@ public sealed class PhaseExecutor(
             decisions = _decisionMaker.Decide(kind, page, pageState.DistinctBy(entity => entity.Identifier).ToArray());
         }
 
-        await ApplyDecisionsAsync(kind, decisions.Where(decision => decision.Operation != ExportOperation.Delete), batchNumber, parallelOptions, counters, reconciledIdentifiers).ConfigureAwait(false);
+        await ApplyDecisionsAsync(kind, decisions.Where(decision => decision.Operation != ExportOperation.Delete), batchNumber, parallelOptions, counters).ConfigureAwait(false);
     }
 
     private async Task ApplyMissingEntitiesAsync(
@@ -208,16 +206,16 @@ public sealed class PhaseExecutor(
             decisions = _decisionMaker.Decide(kind, Array.Empty<SourceEntity>(), missingState);
         }
 
-        await ApplyDecisionsAsync(kind, decisions.Where(decision => decision.Operation == ExportOperation.Delete), null, parallelOptions, counters, new ConcurrentQueue<string>()).ConfigureAwait(false);
+        await ApplyDecisionsAsync(kind, decisions.Where(decision => decision.Operation == ExportOperation.Delete), null, parallelOptions, counters).ConfigureAwait(false);
     }
 
-    private Task ApplyDecisionsAsync(EntityKind kind, IEnumerable<CrudDecision> decisions, int? batchNumber, ParallelOptions parallelOptions, PhaseCounters counters, ConcurrentQueue<string> reconciledIdentifiers)
+    private Task ApplyDecisionsAsync(EntityKind kind, IEnumerable<CrudDecision> decisions, int? batchNumber, ParallelOptions parallelOptions, PhaseCounters counters)
     {
         return Parallel.ForEachAsync( decisions, parallelOptions, (decision, token)
-            => ApplyDecisionAsync(kind, decision, batchNumber, counters, reconciledIdentifiers, token));
+            => ApplyDecisionAsync(kind, decision, batchNumber, counters, token));
     }
 
-    private async ValueTask ApplyDecisionAsync(EntityKind kind, CrudDecision decision, int? batchNumber, PhaseCounters counters, ConcurrentQueue<string> reconciledIdentifiers, CancellationToken cancellationToken)
+    private async ValueTask ApplyDecisionAsync(EntityKind kind, CrudDecision decision, int? batchNumber, PhaseCounters counters, CancellationToken cancellationToken)
     {
         if (decision.Operation == ExportOperation.Skip)
         {
@@ -229,11 +227,6 @@ public sealed class PhaseExecutor(
         try
         {
             var outcome = await ApplyAsync(decision, execution, cancellationToken).ConfigureAwait(false);
-            if (outcome == AppliedOutcome.Reconciled)
-            {
-                reconciledIdentifiers.Enqueue(decision.Identifier);
-            }
-
             counters.Record(outcome);
         }
         catch (OperationCanceledException ex) when (cancellationToken.IsCancellationRequested)
@@ -436,6 +429,7 @@ public sealed class PhaseExecutor(
         private int _deleted;
         private int _skipped;
         private int _failed;
+        private int _reconciled;
 
         public int Created => Volatile.Read(ref _created);
 
@@ -447,6 +441,8 @@ public sealed class PhaseExecutor(
 
         public int Failed => Volatile.Read(ref _failed);
 
+        public int Reconciled => Volatile.Read(ref _reconciled);
+
         public void Record(AppliedOutcome outcome)
         {
             switch (outcome)
@@ -455,8 +451,11 @@ public sealed class PhaseExecutor(
                     _ = Interlocked.Increment(ref _created);
                     break;
                 case AppliedOutcome.Updated:
+                    _ = Interlocked.Increment(ref _updated);
+                    break;
                 case AppliedOutcome.Reconciled:
                     _ = Interlocked.Increment(ref _updated);
+                    _ = Interlocked.Increment(ref _reconciled);
                     break;
                 case AppliedOutcome.Deleted:
                     _ = Interlocked.Increment(ref _deleted);

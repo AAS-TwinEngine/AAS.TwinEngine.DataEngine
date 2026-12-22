@@ -1,5 +1,4 @@
 using System.Collections.Concurrent;
-using System.Globalization;
 using System.Runtime.CompilerServices;
 
 using AAS.TwinEngine.ExportService.ApplicationLogic.Exceptions;
@@ -19,7 +18,6 @@ using NSubstitute.ExceptionExtensions;
 using Serilog;
 using Serilog.Core;
 using Serilog.Events;
-using Serilog.Formatting.Display;
 
 namespace AAS.TwinEngine.ExportService.UnitTests.ApplicationLogic.Services.Export;
 
@@ -71,7 +69,7 @@ public class PhaseExecutorDescriptorConflictTests
                 $"Target POST for {kind} {source.Identifier} failed with status 409. Response: already exists"));
 
     [Fact]
-    public async Task ExecuteAsync_WhenReconciliationsSpanPages_LogsOnlySuccessfulIdsPerBatch()
+    public async Task ExecuteAsync_WhenReconciliationsSpanPages_LogsCountsAndDebugIds()
     {
         var sources = new[] { "success-1", "update-fails", "store-fails", "success-2" }
             .Select(id => new SourceEntity(id, $"{{\"id\":\"{id}\"}}")).ToArray();
@@ -96,8 +94,9 @@ public class PhaseExecutorDescriptorConflictTests
 
         Assert.Equal(2, result.Updated);
         Assert.Equal(2, result.Failed);
-        Assert.Equal(new[] { "success-1" }, ReconciledIdsForBatch(1));
-        Assert.Equal(new[] { "success-2" }, ReconciledIdsForBatch(2));
+        Assert.Equal(1, ReconciledCountForBatch(1));
+        Assert.Equal(1, ReconciledCountForBatch(2));
+        Assert.Equal(new[] { "success-1", "success-2" }, DebugReconciledIds().Order());
         var logs = _logger.ReceivedCalls().Where(call => call.GetMethodInfo().Name == nameof(Microsoft.Extensions.Logging.ILogger.Log)).ToArray();
         Assert.Equal(2, logs.Count(call => Equals(call.GetArguments()[0], LogLevel.Debug) &&
             call.GetArguments()[2]?.ToString()?.Contains("reconcil", StringComparison.OrdinalIgnoreCase) == true));
@@ -115,7 +114,7 @@ public class PhaseExecutorDescriptorConflictTests
     }
 
     [Fact]
-    public async Task ExecuteAsync_WhenBatchContains250Reconciliations_LogsEveryId()
+    public async Task ExecuteAsync_WhenBatchContains250Reconciliations_LogsIdsOnlyAtDebug()
     {
         var sources = Enumerable.Range(0, 250).Select(index => new SourceEntity($"id-{index}", "{}")).ToArray();
         _sourceReader.ReadAllAsync(EntityKind.ShellDescriptor, Arg.Any<CancellationToken>()).Returns(sources);
@@ -128,23 +127,21 @@ public class PhaseExecutorDescriptorConflictTests
             .Returns(call => new ExportedEntity(EntityKind.Shell, call.Arg<string>(), DateTimeOffset.UtcNow, DateTimeOffset.UtcNow));
 
         var sink = new CapturingSink();
-        using var serilog = new LoggerConfiguration().MinimumLevel.Information()
+        using var serilog = new LoggerConfiguration().MinimumLevel.Debug()
             .Enrich.With<SanitizingEnricher>().WriteTo.Sink(sink).CreateLogger();
-        using var loggerFactory = LoggerFactory.Create(builder => builder.AddSerilog(serilog));
+        using var loggerFactory = LoggerFactory.Create(builder => builder.SetMinimumLevel(LogLevel.Debug).AddSerilog(serilog));
         var sut = new PhaseExecutor(_sourceReader, _targetWriter, _stateStore, _decisionMaker, Options.Create(_config),
             loggerFactory.CreateLogger<PhaseExecutor>(), new ExportRunProgress());
 
         var result = await sut.ExecuteAsync(EntityKind.ShellDescriptor, CancellationToken.None);
 
         Assert.Equal(250, result.Updated);
-        var summary = Assert.Single(sink.Events, entry => entry.Properties.ContainsKey("Reconciled"));
+        var summary = Assert.Single(sink.Events, entry => entry.Level == LogEventLevel.Information && entry.Properties.ContainsKey("Reconciled"));
         Assert.Equal(250, Assert.IsType<ScalarValue>(summary.Properties["Reconciled"]).Value);
-        var ids = Assert.IsType<SequenceValue>(summary.Properties["ReconciledIds"]).Elements
-            .Select(element => Assert.IsType<string>(Assert.IsType<ScalarValue>(element).Value)).ToArray();
+        Assert.DoesNotContain("ReconciledIds", summary.Properties.Keys);
+        var ids = sink.Events.Where(entry => entry.Level == LogEventLevel.Debug && entry.Properties.ContainsKey("Identifier"))
+            .Select(entry => Assert.IsType<string>(Assert.IsType<ScalarValue>(entry.Properties["Identifier"]).Value)).ToArray();
         Assert.Equal(sources.Select(source => source.Identifier).Order(), ids.Order());
-        using var output = new StringWriter(CultureInfo.InvariantCulture);
-        new MessageTemplateTextFormatter("{Message:lj}", CultureInfo.InvariantCulture).Format(summary, output);
-        Assert.All(ids, id => Assert.Contains($"\"{id}\"", output.ToString(), StringComparison.Ordinal));
     }
 
     private sealed class CapturingSink : ILogEventSink
@@ -153,7 +150,7 @@ public class PhaseExecutorDescriptorConflictTests
         public void Emit(LogEvent logEvent) => Events.Enqueue(logEvent);
     }
 
-    private string[] ReconciledIdsForBatch(int batchNumber)
+    private int ReconciledCountForBatch(int batchNumber)
     {
         var states = _logger.ReceivedCalls()
             .Where(call => call.GetMethodInfo().Name == nameof(Microsoft.Extensions.Logging.ILogger.Log) && Equals(call.GetArguments()[0], LogLevel.Information))
@@ -161,11 +158,18 @@ public class PhaseExecutorDescriptorConflictTests
             .OfType<IReadOnlyList<KeyValuePair<string, object?>>>();
         var summary = Assert.Single(states, state => state.Any(pair => pair.Key == "BatchNumber" && Equals(pair.Value, batchNumber)) &&
             state.Any(pair => pair.Key == "Reconciled"));
-        var count = Assert.Single(summary, pair => pair.Key == "Reconciled").Value;
-        var ids = Assert.IsType<string[]>(Assert.Single(summary, pair => pair.Key == "@ReconciledIds").Value);
-        Assert.Equal(ids.Length, count);
-        return ids;
+        Assert.DoesNotContain(summary, pair => pair.Key == "@ReconciledIds");
+        return Assert.IsType<int>(Assert.Single(summary, pair => pair.Key == "Reconciled").Value);
     }
+
+    private string[] DebugReconciledIds() =>
+        _logger.ReceivedCalls()
+            .Where(call => call.GetMethodInfo().Name == nameof(Microsoft.Extensions.Logging.ILogger.Log) && Equals(call.GetArguments()[0], LogLevel.Debug))
+            .Select(call => call.GetArguments()[2])
+            .OfType<IReadOnlyList<KeyValuePair<string, object?>>>()
+            .Where(state => state.Any(pair => pair.Key == "EntityKind" && Equals(pair.Value, EntityKind.ShellDescriptor)))
+            .Select(state => Assert.IsType<string>(Assert.Single(state, pair => pair.Key == "Identifier").Value))
+            .ToArray();
 
     [Theory]
     [InlineData(EntityKind.ShellDescriptor, EntityKind.Shell)]
