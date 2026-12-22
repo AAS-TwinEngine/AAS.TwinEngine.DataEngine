@@ -20,7 +20,10 @@ public class GlobalExceptionHandler(ILogger<GlobalExceptionHandler> logger, IErr
 
         var (statusCode, message) = GetErrorDetails(exception);
 
-        var response = errorResultFactory.Create(httpContext, statusCode, message);
+        var publicMessage = statusCode == StatusCodes.Status500InternalServerError
+            ? "An unexpected error occurred while processing your request."
+            : message;
+        var response = errorResultFactory.Create(httpContext, statusCode, publicMessage);
 
         httpContext.Response.ContentType = MediaTypeNames.Application.Json;
         httpContext.Response.StatusCode = statusCode;
