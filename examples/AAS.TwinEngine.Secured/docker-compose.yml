@@ -156,7 +156,7 @@ services:
       - twinengine-network
 
   template-repository-registry:
-    image: eclipsebasyx/aasenvironment-go:1.1.7
+    image: eclipsebasyx/aasenvironment-go:1.0.12
     container_name: template-repository-registry
     pull_policy: always
     command: ["/app/aasenvironmentservice"]
@@ -200,7 +200,7 @@ services:
 
   basyx_configuration:
     container_name: basyx_configuration
-    image: eclipsebasyx/basyxconfigurationservice-go:1.1.7
+    image: eclipsebasyx/basyxconfigurationservice-go:1.0.12
     pull_policy: always
     environment:
       - POSTGRES_HOST=postgres
@@ -251,7 +251,7 @@ services:
       - twinengine-network
 
   keycloak:
-    image: keycloak/keycloak:26.8.4
+    image: keycloak/keycloak:26.0.6
     container_name: keycloak
     environment:
       - KC_DB=postgres
