@@ -33,7 +33,7 @@ public sealed class ErrorResultFactory(TimeProvider timeProvider) : IErrorResult
     // The W3C trace id lets clients correlate an error with DataEngine logs and traces.
     private static string GetCorrelationId(HttpContext httpContext)
     {
-        var traceId = Activity.Current?.TraceId.ToHexString();
+        var traceId = Activity.Current is { IdFormat: ActivityIdFormat.W3C } activity ? activity.TraceId.ToHexString() : null;
         var correlationId = string.IsNullOrEmpty(traceId) ? httpContext.TraceIdentifier : traceId;
         return correlationId.Length <= Message.CorrelationIdMaxLength ? correlationId : correlationId[..Message.CorrelationIdMaxLength];
     }
