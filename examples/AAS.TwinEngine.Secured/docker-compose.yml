@@ -251,7 +251,7 @@ services:
       - twinengine-network
 
   keycloak:
-    image: keycloak/keycloak:26.0.6
+    image: keycloak/keycloak:26.8.4
     container_name: keycloak
     environment:
       - KC_DB=postgres
