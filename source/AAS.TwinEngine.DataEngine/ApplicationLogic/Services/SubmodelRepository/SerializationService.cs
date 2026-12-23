@@ -30,12 +30,6 @@ public class SerializationService(
     {
         var shells = await FetchShellsByIdsAsync(aasIds, cancellationToken).ConfigureAwait(false);
 
-        if (shells.Count == 0)
-        {
-            logger.LogError("Cannot generate AASX package without at least one shell.");
-            throw new InternalDataProcessingException();
-        }
-
         var submodels = await FetchSubmodelsByIdsAsync(submodelIds, cancellationToken).ConfigureAwait(false);
 
         var conceptDescriptions = new List<IConceptDescription>();
@@ -58,7 +52,7 @@ public class SerializationService(
         {
             SerializationFormat.Json => BuildJsonStream(aasEnvironment),
             SerializationFormat.Xml => BuildXmlStream(aasEnvironment),
-            _ => BuildAasxPackageStream(aasEnvironment, shells[0]?.IdShort)
+            _ => BuildAasxPackageStream(aasEnvironment, shells.FirstOrDefault()?.IdShort)
         };
     }
 

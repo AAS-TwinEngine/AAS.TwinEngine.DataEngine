@@ -264,6 +264,20 @@ public class AasRepositoryContentModifierRoutesTests : IClassFixture<AasReposito
         Assert.Equal(HttpStatusCode.NotFound, response.StatusCode);
     }
 
+    [Theory]
+    [InlineData("StartMotor", "Operation")]
+    [InlineData("MotorControl", "Capability")]
+    public async Task GetSubmodelElementMetadataByAasId_OnOperationOrCapability_Returns400Async(string idShort, string modelType)
+    {
+        ISubmodelElement element = modelType == "Operation" ? new Operation(idShort: idShort) : new Capability(idShort: idShort);
+        _ = _service.GetSubmodelElementByAasIdAsync(ContentModifierTestData.AasId, ContentModifierTestData.SubmodelId, idShort, Arg.Any<SubmodelQueryOptions>(), Arg.Any<CancellationToken>())
+            .Returns(_ => element);
+
+        var response = await _client.GetAsync(new Uri($"{SuperpathRoute}/submodel-elements/{idShort}/$metadata", UriKind.Relative));
+
+        Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+    }
+
     [Fact]
     public async Task GetSubmodelContentByAasId_WithInvalidBase64Identifier_Returns400Async()
     {

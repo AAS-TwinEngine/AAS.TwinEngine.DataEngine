@@ -1,4 +1,4 @@
-﻿using System.Net;
+﻿using System.Net.Mime;
 
 using AAS.TwinEngine.DataEngine.ApplicationLogic.Exceptions.Base;
 using AAS.TwinEngine.DataEngine.ApplicationLogic.Exceptions.Responses;
@@ -10,7 +10,7 @@ using UnauthorizedAccessException = AAS.TwinEngine.DataEngine.ApplicationLogic.E
 
 namespace AAS.TwinEngine.DataEngine.ApplicationLogic.Exceptions;
 
-public class GlobalExceptionHandler(ILogger<GlobalExceptionHandler> logger) : IExceptionHandler
+public class GlobalExceptionHandler(ILogger<GlobalExceptionHandler> logger, IErrorResultFactory errorResultFactory) : IExceptionHandler
 {
     public async ValueTask<bool> TryHandleAsync(HttpContext httpContext,
                                                 Exception exception,
@@ -20,13 +20,12 @@ public class GlobalExceptionHandler(ILogger<GlobalExceptionHandler> logger) : IE
 
         var (statusCode, message) = GetErrorDetails(exception);
 
-        var traceId = httpContext.TraceIdentifier;
+        var publicMessage = statusCode == StatusCodes.Status500InternalServerError
+            ? "An unexpected error occurred while processing your request."
+            : message;
+        var response = errorResultFactory.Create(httpContext, statusCode, publicMessage);
 
-        var response = new ServiceErrorResponse().Create((HttpStatusCode)statusCode,
-                                                         title: message,
-                                                         traceId: traceId);
-
-        httpContext.Response.ContentType = "application/json";
+        httpContext.Response.ContentType = MediaTypeNames.Application.Json;
         httpContext.Response.StatusCode = statusCode;
         await httpContext.Response.WriteAsJsonAsync(response, cancellationToken).ConfigureAwait(false);
 

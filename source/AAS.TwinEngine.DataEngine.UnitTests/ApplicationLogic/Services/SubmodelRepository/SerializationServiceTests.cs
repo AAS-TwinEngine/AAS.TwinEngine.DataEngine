@@ -158,6 +158,20 @@ public class SerializationServiceTests
         Assert.Contains(SubmodelId, content, StringComparison.Ordinal);
     }
 
+    [Theory]
+    [InlineData(SerializationFormat.Json)]
+    [InlineData(SerializationFormat.AasxPackage)]
+    public async Task GetSerializationStreamAsync_SerializesSubmodels_WhenNoAasIdsAreRequested(SerializationFormat format)
+    {
+        const string SubmodelId = "https://example.com/submodels/1";
+        _submodelRepositoryService.GetSubmodelAsync(SubmodelId, null, Arg.Any<CancellationToken>()).Returns(CreateDeserializedSubmodel(SubmodelId, "TestSubmodel"));
+
+        await using var result = await _sut.GetSerializationStreamAsync([], [SubmodelId], false, format, CancellationToken.None);
+
+        Assert.True(result.Length > 0);
+        await _shellService.DidNotReceiveWithAnyArgs().GetShellByIdAsync(default!, default);
+    }
+
     [Fact]
     public async Task GetSerializationStreamAsync_ReturnsXmlEnvironment_WhenFormatIsXml()
     {

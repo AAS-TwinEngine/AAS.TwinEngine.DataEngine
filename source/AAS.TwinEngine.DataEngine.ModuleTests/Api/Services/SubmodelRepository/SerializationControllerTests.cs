@@ -287,6 +287,35 @@ public abstract class SerializationControllerTests : IDisposable
         Assert.NotNull(environment?["submodels"]);
     }
 
+    [Fact]
+    public async Task SerializeAsync_WithoutAasIdsAndSubmodelIds_Returns400WithResultAsync()
+    {
+        var response = await _client.GetAsync("/serialization");
+
+        Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+        var message = Assert.Single(JsonNode.Parse(await response.Content.ReadAsStringAsync())!["messages"]!.AsArray())!;
+        Assert.Equal("400", message["code"]!.GetValue<string>());
+        Assert.Equal("Error", message["messageType"]!.GetValue<string>());
+        await _mockAasRepositoryService.DidNotReceiveWithAnyArgs().GetShellByIdAsync(default!, default);
+        await _mockSubmodelRepositoryService.DidNotReceiveWithAnyArgs().GetSubmodelAsync(default!, default, default);
+    }
+
+    [Theory]
+    [InlineData("aasIds=YWFzLTEyMw==")]
+    [InlineData("submodelIds=c3VibW9kZWwtNDU2")]
+    public async Task SerializeAsync_WithOnlyOneKindOfIdentifier_ReturnsOkAsync(string query)
+    {
+        _ = _mockSubmodelRepositoryService.GetSubmodelAsync(Arg.Any<string>(), null, Arg.Any<CancellationToken>()).Returns(TestData.CreateSubmodel());
+        _ = _mockAasRepositoryService.GetShellByIdAsync(Arg.Any<string>(), Arg.Any<CancellationToken>()).Returns(TestData.CreateShellTemplate());
+
+        using var request = new HttpRequestMessage(HttpMethod.Get, $"/serialization?{query}&includeConceptDescriptions=false");
+        request.Headers.TryAddWithoutValidation("Accept", "application/json");
+
+        var response = await _client.SendAsync(request);
+
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+    }
+
     [Theory]
     [InlineData("text/csv")]
     [InlineData("application/pdf")]

@@ -63,7 +63,7 @@ public class SubmodelRepositoryControllerTests
         _handler.GetSubmodel(Arg.Any<GetSubmodelRequest>(), Arg.Any<CancellationToken>())
         .Returns(_expectedSubmodel);
 
-        var result = await _sut.GetSubmodelAsync(encodedId, CancellationToken.None);
+        var result = await _sut.GetSubmodelAsync(encodedId, cancellationToken: CancellationToken.None);
 
         var okResult = Assert.IsType<OkObjectResult>(result.Result);
         var json = Assert.IsType<JsonObject>(okResult.Value);
@@ -77,7 +77,7 @@ public class SubmodelRepositoryControllerTests
         _handler.GetSubmodel(Arg.Any<GetSubmodelRequest>(), Arg.Any<CancellationToken>())
             .Returns(_expectedSubmodel);
 
-        await _sut.GetSubmodelAsync(encodedId, CancellationToken.None, Level.deep, Extent.withBlobValue);
+        await _sut.GetSubmodelAsync(encodedId, Level.deep, Extent.withBlobValue, CancellationToken.None);
 
         await _handler.Received(1).GetSubmodel(
             Arg.Is<GetSubmodelRequest>(r => r.Level == Level.deep
@@ -93,7 +93,7 @@ public class SubmodelRepositoryControllerTests
         _handler.GetSubmodelElement(Arg.Any<GetSubmodelElementRequest>(), Arg.Any<CancellationToken>())
         .Returns(_expectedElement);
 
-        var result = await _sut.GetSubmodelElementAsync(encodedId, _idShortPath, CancellationToken.None, Level.deep, Extent.withBlobValue);
+        var result = await _sut.GetSubmodelElementAsync(encodedId, _idShortPath, Level.deep, Extent.withBlobValue, CancellationToken.None);
 
         var okResult = Assert.IsType<OkObjectResult>(result.Result);
         var json = Assert.IsType<JsonObject>(okResult.Value);
@@ -107,7 +107,7 @@ public class SubmodelRepositoryControllerTests
         _handler.GetSubmodelElement(Arg.Any<GetSubmodelElementRequest>(), Arg.Any<CancellationToken>())
             .Returns(_expectedElement);
 
-        await _sut.GetSubmodelElementAsync(encodedId, _idShortPath, CancellationToken.None, Level.deep, Extent.withBlobValue);
+        await _sut.GetSubmodelElementAsync(encodedId, _idShortPath, Level.deep, Extent.withBlobValue, CancellationToken.None);
 
         await _handler.Received(1).GetSubmodelElement(
             Arg.Is<GetSubmodelElementRequest>(r => r.Level == Level.deep && r.Extent == Extent.withBlobValue),
@@ -125,7 +125,7 @@ public class SubmodelRepositoryControllerTests
         _handler.GetAllSubmodels(Arg.Any<GetAllSubmodelsRequest>(), Arg.Any<CancellationToken>())
             .Returns(expectedDto);
 
-        var result = await _sut.GetAllSubmodelsAsync(null, null, null, CancellationToken.None);
+        var result = await _sut.GetAllSubmodelsAsync(null, null, cursor: null, cancellationToken: CancellationToken.None);
 
         var okResult = Assert.IsType<OkObjectResult>(result.Result);
         var dto = Assert.IsType<SubmodelsDto>(okResult.Value);
@@ -143,7 +143,7 @@ public class SubmodelRepositoryControllerTests
             .Returns(expectedDto);
         var request = new GetAllSubmodelsRequest(SemanticId, IdShort, Limit, null, null, null);
 
-        await _sut.GetAllSubmodelsAsync(SemanticId, IdShort, null, CancellationToken.None, Limit);
+        await _sut.GetAllSubmodelsAsync(SemanticId, IdShort, Limit, null, cancellationToken: CancellationToken.None);
 
         await _handler.Received(1).GetAllSubmodels(
             Arg.Is<GetAllSubmodelsRequest>(r => r.SemanticId == SemanticId && r.IdShort == IdShort && r.Limit == Limit),
