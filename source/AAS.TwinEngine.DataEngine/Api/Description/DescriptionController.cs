@@ -2,7 +2,7 @@
 
 using AAS.TwinEngine.DataEngine.Api.Description.Handler;
 using AAS.TwinEngine.DataEngine.Api.Description.Responses;
-using AAS.TwinEngine.DataEngine.ApplicationLogic.Exceptions.Responses;
+using AAS.TwinEngine.DataEngine.Api.Shared.OpenApi;
 
 using Asp.Versioning;
 
@@ -20,14 +20,10 @@ public class DescriptionController(
     ILogger<DescriptionController> logger,
     IDescriptionHandler descriptionHandler) : ControllerBase
 {
-    /// <summary>
-    /// Returns the self-describing information of a network resource (ServiceDescription)
-    /// </summary>
-    /// <response code="200">Requested Description</response>
-    /// <response code="403">Forbidden</response>
     [HttpGet("")]
-    [ProducesResponseType(typeof(ServiceDescriptionDto), (int)HttpStatusCode.OK)]
-    [ProducesResponseType(typeof(ServiceErrorResponse), (int)HttpStatusCode.Forbidden)]
+    [OpenApiOperation("GetSelfDescription", "Returns the self-describing information of a network resource (ServiceDescription)", "")]
+    [IdtaErrorResponses(StatusCodes.Status401Unauthorized, StatusCodes.Status403Forbidden)]
+    [ProducesResponseType(typeof(ServiceDescriptionDto), (int)HttpStatusCode.OK, Description = "Requested Description")]
     public ActionResult<ServiceDescriptionDto> GetDescriptor(CancellationToken cancellationToken)
     {
         logger.LogInformation("Get Description");

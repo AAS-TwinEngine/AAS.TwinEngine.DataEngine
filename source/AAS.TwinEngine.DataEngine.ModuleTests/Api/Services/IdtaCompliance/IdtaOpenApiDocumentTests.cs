@@ -99,6 +99,18 @@ public class IdtaOpenApiDocumentTests : IClassFixture<IdtaOpenApiDocumentTests.D
         Assert.Equal(2048, assetType["maxLength"]!.GetValue<int>());
     }
 
+    [Fact]
+    public void GetSelfDescription_MatchesIdtaOperation()
+    {
+        var operation = Operation("/description");
+        var responses = operation["responses"]!.AsObject();
+
+        Assert.Equal("GetSelfDescription", operation["operationId"]!.GetValue<string>());
+        Assert.Equal("Returns the self-describing information of a network resource (ServiceDescription)", operation["summary"]!.GetValue<string>());
+        Assert.Equal(["200", "401", "403", "default"], responses.Select(response => response.Key).Order());
+        Assert.Equal("Requested Description", responses["200"]!["description"]!.GetValue<string>());
+    }
+
     [Theory]
     [InlineData("/submodels/{submodelIdentifier}/$value", "level", "deep")]
     [InlineData("/submodels/{submodelIdentifier}/$value", "extent", "withoutBlobValue")]
