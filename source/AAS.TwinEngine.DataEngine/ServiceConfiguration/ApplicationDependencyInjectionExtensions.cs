@@ -5,6 +5,7 @@ using AAS.TwinEngine.DataEngine.Api.Discovery.Handler;
 using AAS.TwinEngine.DataEngine.Api.SubmodelRegistry.Handler;
 using AAS.TwinEngine.DataEngine.Api.SubmodelRepository.Handler;
 using AAS.TwinEngine.DataEngine.ApplicationLogic.Exceptions;
+using AAS.TwinEngine.DataEngine.ApplicationLogic.Exceptions.Responses;
 using AAS.TwinEngine.DataEngine.ApplicationLogic.Services.AasRegistry;
 using AAS.TwinEngine.DataEngine.ApplicationLogic.Services.AasRepository;
 using AAS.TwinEngine.DataEngine.ApplicationLogic.Services.Description;
@@ -21,6 +22,7 @@ using AAS.TwinEngine.DataEngine.Infrastructure.Providers.AasRegistryProvider.Ser
 using AAS.TwinEngine.DataEngine.Infrastructure.Providers.PluginDataProvider.Services;
 using AAS.TwinEngine.DataEngine.ServiceConfiguration.Config;
 
+using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.Extensions.Options;
 
 namespace AAS.TwinEngine.DataEngine.ServiceConfiguration;
@@ -31,6 +33,8 @@ public static class ApplicationDependencyInjectionExtensions
     {
         _ = services.AddExceptionHandler<GlobalExceptionHandler>();
         _ = services.AddProblemDetails();
+        services.TryAddSingleton(TimeProvider.System);
+        _ = services.AddSingleton<IErrorResultFactory, ErrorResultFactory>();
         _ = services.AddSingleton(sp => sp.GetRequiredService<IOptions<GeneralConfig>>().Value.ApiConfiguration);
         _ = services.AddScoped<ISubmodelRepositoryHandler, SubmodelRepositoryHandler>();
         _ = services.AddScoped<IShellDescriptorHandler, ShellDescriptorHandler>();

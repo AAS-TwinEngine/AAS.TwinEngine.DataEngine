@@ -1,4 +1,6 @@
-﻿using AAS.TwinEngine.DataEngine.ApplicationLogic.Exceptions.Application;
+﻿using System.Collections.Concurrent;
+
+using AAS.TwinEngine.DataEngine.ApplicationLogic.Exceptions.Application;
 using AAS.TwinEngine.DataEngine.ApplicationLogic.Services.SubmodelRepository.SemanticId.ElementHandlers;
 using AAS.TwinEngine.DataEngine.ApplicationLogic.Services.SubmodelRepository.SemanticId.Helpers.Interfaces;
 using AAS.TwinEngine.DataEngine.DomainModel.SubmodelRepository;
@@ -13,6 +15,8 @@ public class SemanticTreeExtractor(
     IEnumerable<ISubmodelElementTypeHandler> handlers,
     ILogger<SemanticTreeExtractor> logger) : ISemanticTreeExtractor
 {
+    private readonly ConcurrentDictionary<Type, ISubmodelElementTypeHandler?> _handlersByElementType = new();
+
     public SemanticTreeNode Extract(ISubmodel submodelTemplate)
     {
         if (submodelTemplate == null)
@@ -20,9 +24,12 @@ public class SemanticTreeExtractor(
             throw new InvalidDependencyException(nameof(submodelTemplate), logger);
         }
 
+        TemplateCollectionValidator.Validate(submodelTemplate.SubmodelElements, semanticIdResolver, elementHelper, logger, submodelTemplate.IdShort ?? string.Empty);
+        var templateOwned = TemplateCollectionValidator.FindTemplateOwnedElements(submodelTemplate.SubmodelElements, semanticIdResolver);
+
         var rootNode = new SemanticBranchNode(semanticIdResolver.ResolveSemanticId(submodelTemplate, submodelTemplate.IdShort!), Cardinality.One);
         var childNodes = submodelTemplate.SubmodelElements!
-                                         .Select(ExtractElement)
+                                         .Select(element => ExtractElement(element, templateOwned))
                                          .Where(childNode => childNode != null)
                                          .ToList();
 
@@ -54,30 +61,56 @@ public class SemanticTreeExtractor(
             var isLastSegment = index == idShortPathSegments.Length - 1;
 
             var matchedElement = elementHelper.GetElementByIdShort(currentSubmodelElements, currentIdShort)
-                                 ?? throw new InternalDataProcessingException();
+                                 ?? throw new SubmodelElementNotFoundException();
             if (isLastSegment)
             {
                 return matchedElement;
             }
 
             currentSubmodelElements = elementHelper.GetChildElements(matchedElement) as List<ISubmodelElement>
-                                      ?? throw new InternalDataProcessingException();
+                                      ?? throw new SubmodelElementNotFoundException();
         }
 
-        throw new InternalDataProcessingException();
+        throw new SubmodelElementNotFoundException();
     }
 
     public SemanticTreeNode? ExtractElement(ISubmodelElement element)
+        => ExtractElement(element, new HashSet<ISubmodelElement>(ReferenceEqualityComparer.Instance));
+
+    private SemanticTreeNode? ExtractElement(ISubmodelElement element, HashSet<ISubmodelElement> templateOwned)
     {
         if (element == null)
         {
             throw new InvalidDependencyException(nameof(element), logger);
         }
 
-        var handler = handlers.FirstOrDefault(h => h.CanHandle(element));
+        if (templateOwned.Contains(element))
+        {
+            return null;
+        }
+
+        var handler = ResolveHandler(element);
         return handler != null
-                   ? handler.Extract(element, ExtractElement)
+                   ? handler.Extract(element, child => ExtractElement(child, templateOwned))
                    : CreateLeafNode(element);
+    }
+
+    private ISubmodelElementTypeHandler? ResolveHandler(ISubmodelElement element)
+    {
+        var elementType = element.GetType();
+
+        if (_handlersByElementType.TryGetValue(elementType, out var cached))
+        {
+            return cached;
+        }
+
+        var handler = handlers.FirstOrDefault(h => h.CanHandle(element));
+        if (handler is not null)
+        {
+            _ = _handlersByElementType.TryAdd(elementType, handler);
+        }
+
+        return handler;
     }
 
     private SemanticLeafNode CreateLeafNode(ISubmodelElement element)

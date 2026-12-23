@@ -1,8 +1,11 @@
-﻿using System.Text.Json;
+﻿using System.Collections.Concurrent;
+using System.Text;
+using System.Text.Json;
 
 using AAS.TwinEngine.DataEngine.ApplicationLogic.Exceptions.Application;
 using AAS.TwinEngine.DataEngine.ApplicationLogic.Exceptions.Infrastructure;
 using AAS.TwinEngine.DataEngine.ApplicationLogic.Extensions;
+using AAS.TwinEngine.DataEngine.ApplicationLogic.Observability;
 using AAS.TwinEngine.DataEngine.ApplicationLogic.Services.Plugin;
 using AAS.TwinEngine.DataEngine.ApplicationLogic.Services.Plugin.Helper;
 using AAS.TwinEngine.DataEngine.ApplicationLogic.Services.Plugin.Providers;
@@ -26,36 +29,49 @@ public class PluginDataHandler(
     IPluginRequestBuilder pluginRequestBuilder,
     IPluginDataProvider pluginDataProvider,
     IJsonSchemaValidator jsonSchemaValidator,
-    IMultiPluginDataHandler multiPluginDataHandler,
+    IPluginSemanticIdMapper pluginSemanticIdMapper,
     ILogger<PluginDataHandler> logger,
     IOptions<GeneralConfig> generalConfig) : IPluginDataHandler
 {
     private const string ShellsBasePath = "shells";
 
     private readonly Uri _baseUrl = generalConfig.Value.DataEngineRepositoryBaseUrl ?? throw new InvalidDependencyException(nameof(generalConfig.Value.DataEngineRepositoryBaseUrl), logger);
+    private readonly ConcurrentDictionary<string, Lazy<PreparedSchema>> _schemaCache = new(StringComparer.Ordinal);
 
     public async Task<SemanticTreeNode> TryGetValuesAsync(IReadOnlyList<PluginManifest> pluginManifests, SemanticTreeNode semanticIds, string submodelId, CancellationToken cancellationToken)
     {
+        using var activity = DataEngineTracing.StartSpan(DataEngineTracing.Spans.GetPluginData, DataEngineTracing.Attributes.SubmodelId, submodelId);
+
         var jsonSchemas = new Dictionary<string, JsonSchema>();
 
-        var dicSemanticTreeNode = multiPluginDataHandler.SplitByPluginManifests(semanticIds, pluginManifests);
+        var dicSemanticTreeNode = pluginSemanticIdMapper.SplitByPluginManifests(semanticIds, pluginManifests);
 
         foreach (var (key, value) in dicSemanticTreeNode)
         {
+            if (IsEmptyRequestTree(value))
+            {
+                continue;
+            }
+
             var jsonSchema = JsonSchemaGenerator.ConvertToJsonSchema(value);
             jsonSchemas.Add(key, jsonSchema);
             jsonSchemaValidator.ValidateRequestSchema(jsonSchema);
         }
 
+        if (jsonSchemas.Count == 0)
+        {
+            return pluginSemanticIdMapper.Merge(semanticIds, []);
+        }
+
         var pluginRequests = pluginRequestBuilder.Build(jsonSchemas);
 
-        var response = await pluginDataProvider.GetDataForSemanticIdsAsync(pluginRequests, submodelId, cancellationToken).ConfigureAwait(false);
+        var responses = await pluginDataProvider.GetDataForSemanticIdsAsync(pluginRequests, submodelId, cancellationToken).ConfigureAwait(false);
 
         var result = new List<SemanticTreeNode>();
 
-        for (var i = 0; i < response.Count; i++)
+        for (var i = 0; i < responses.Count; i++)
         {
-            var responseContent = await response[i].ReadAsStringAsync(cancellationToken).ConfigureAwait(false);
+            var responseContent = responses[i];
 
             var schema = jsonSchemas.ElementAt(i).Value;
             jsonSchemaValidator.ValidateResponseContent(responseContent, schema);
@@ -64,27 +80,175 @@ public class PluginDataHandler(
             result.Add(semanticTreeNode);
         }
 
-        var mergedValues = multiPluginDataHandler.Merge(semanticIds, result);
+        var mergedValues = pluginSemanticIdMapper.Merge(semanticIds, result);
 
         return mergedValues;
     }
 
-    public async Task<ShellDescriptorsMetaData> GetDataForAllShellDescriptorsAsync(int? limit, string? cursor, IReadOnlyList<PluginManifest> pluginManifests, CancellationToken cancellationToken)
+    public async Task<IReadOnlyDictionary<string, SemanticTreeNode>> TryGetValuesBatchAsync(
+        IReadOnlyList<PluginManifest> pluginManifests,
+        IReadOnlyList<SubmodelValueRequest> requests,
+        int batchSize,
+        int maxConcurrency,
+        CancellationToken cancellationToken)
     {
-        var availablePlugins = multiPluginDataHandler.GetAvailablePlugins(pluginManifests, c => c.HasShellDescriptor);
+        if (requests.Count == 0)
+        {
+            return new Dictionary<string, SemanticTreeNode>();
+        }
+
+        var pluginManifest = pluginManifests.Single();
+        List<PreparedBatchRequest> preparedRequests;
+        using (DataEngineTracing.StartSpan(DataEngineTracing.Spans.PrepareBatchSchemas))
+        {
+            var prepared = new PreparedBatchRequest?[requests.Count];
+            _ = Parallel.For(0, requests.Count, index => prepared[index] = PrepareBatchRequest(requests[index], pluginManifest));
+            preparedRequests = [.. prepared.OfType<PreparedBatchRequest>()];
+        }
+
+        var batches = preparedRequests.OrderBy(request => request.SchemaKey, StringComparer.Ordinal).Chunk(batchSize).ToList();
+
+        var responseItems = new ConcurrentBag<SubmodelDataBatchResponse>();
+        await Parallel.ForEachAsync(
+            batches,
+            new ParallelOptions { MaxDegreeOfParallelism = maxConcurrency, CancellationToken = cancellationToken },
+            async (batch, token) =>
+            {
+                IReadOnlyList<SubmodelDataBatchRequestGroup> groups = batch
+                    .GroupBy(item => item.SchemaKey, StringComparer.Ordinal)
+                    .Select(group => new SubmodelDataBatchRequestGroup(group.Select(item => item.Request.SubmodelId.EncodeBase64Url(logger)).ToList(), group.First().Schema)).ToList();
+
+                var pluginRequest = pluginRequestBuilder.Build(batch[0].PluginName, groups);
+                using var requestContent = pluginRequest.Content;
+                var responseContent = await pluginDataProvider.GetDataForSubmodelsBatchAsync(pluginRequest, token).ConfigureAwait(false);
+
+                var batchResponses = DeserializeBatchResponse(responseContent);
+
+                foreach (var response in batchResponses)
+                {
+                    responseItems.Add(response);
+                }
+            }).ConfigureAwait(false);
+
+        var preparedById = preparedRequests.ToDictionary(item => item.Request.SubmodelId, StringComparer.Ordinal);
+        var valuesById = new ConcurrentDictionary<string, SemanticTreeNode>(StringComparer.Ordinal);
+
+        // Submodels fully resolved from their template are not sent to the plugin.
+        foreach (var request in requests.Where(request => !preparedById.ContainsKey(request.SubmodelId)))
+        {
+            valuesById[request.SubmodelId] = pluginSemanticIdMapper.Merge(request.SemanticIds, []);
+        }
+
+        using var processActivity = DataEngineTracing.StartSpan(DataEngineTracing.Spans.ProcessBatchResponses);
+        await Parallel.ForEachAsync(responseItems, new ParallelOptions { MaxDegreeOfParallelism = maxConcurrency, CancellationToken = cancellationToken },
+            (response, _) =>
+            {
+                var prepared = preparedById[response.SubmodelId];
+
+                var parsedValues = JsonSchemaParser.ParseJsonSchema(response.Result);
+                valuesById[response.SubmodelId] = pluginSemanticIdMapper.Merge(prepared.Request.SemanticIds, [parsedValues]);
+
+                return ValueTask.CompletedTask;
+            }).ConfigureAwait(false);
+
+        return valuesById;
+    }
+
+    private PreparedBatchRequest? PrepareBatchRequest(SubmodelValueRequest request, PluginManifest pluginManifest)
+    {
+        var filteredTree = pluginSemanticIdMapper.FilterForPlugin(request.SemanticIds, pluginManifest);
+        if (IsEmptyRequestTree(filteredTree))
+        {
+            return null;
+        }
+
+        var semanticTreeKey = BuildSemanticTreeKey(filteredTree);
+        var preparedSchema = _schemaCache.GetOrAdd(semanticTreeKey, _ => new Lazy<PreparedSchema>(() => CreatePreparedSchema(filteredTree), LazyThreadSafetyMode.ExecutionAndPublication)).Value;
+
+        return new PreparedBatchRequest(request, pluginManifest.PluginName, preparedSchema.Schema, preparedSchema.SchemaKey);
+    }
+
+    private static bool IsEmptyRequestTree(SemanticTreeNode? tree) => tree is null or SemanticBranchNode { Children.Count: 0 };
+
+    private static PreparedSchema CreatePreparedSchema(SemanticTreeNode semanticTree)
+    {
+        var schema = JsonSchemaGenerator.ConvertToJsonSchema(semanticTree);
+        return new PreparedSchema(schema, JsonSerializer.Serialize(schema, JsonSerializationOptions.FileAndHttpContent));
+    }
+
+    private static string BuildSemanticTreeKey(SemanticTreeNode node)
+    {
+        var builder = new StringBuilder();
+        AppendSemanticTreeKey(builder, node);
+        return builder.ToString();
+    }
+
+    private static void AppendSemanticTreeKey(StringBuilder builder, SemanticTreeNode node)
+    {
+        _ = builder.Append(node.GetType().Name).Append('|').Append(node.SemanticId).Append('|').Append(node.Cardinality);
+
+        switch (node)
+        {
+            case SemanticLeafNode leaf:
+                _ = builder.Append('|').Append(leaf.DataType);
+                break;
+            case SemanticBranchNode branch:
+            {
+                foreach (var child in branch.Children)
+                {
+                    _ = builder.Append('[');
+                    AppendSemanticTreeKey(builder, child);
+                    _ = builder.Append(']');
+                }
+
+                break;
+            }
+        }
+    }
+
+    private static IReadOnlyList<SubmodelDataBatchResponse> DeserializeBatchResponse(string responseContent)
+    {
+        try
+        {
+            return JsonSerializer.Deserialize<List<SubmodelDataBatchResponse>>(
+                responseContent,
+                JsonSerializationOptions.DeserializationOption) ?? throw new ResponseParsingException();
+        }
+        catch (JsonException)
+        {
+            throw new ResponseParsingException();
+        }
+    }
+
+    private sealed record PreparedBatchRequest(SubmodelValueRequest Request, string PluginName, JsonSchema Schema, string SchemaKey);
+
+    private sealed record PreparedSchema(JsonSchema Schema, string SchemaKey);
+
+    public async Task<ShellDescriptorsMetaData> GetDataForAllShellDescriptorsAsync(int limit, string? cursor, AssetKind? assetKind, string? assetType, IReadOnlyList<PluginManifest> pluginManifests, CancellationToken cancellationToken)
+    {
+        using var activity = DataEngineTracing.StartSpan(DataEngineTracing.Spans.GetPluginMetadataShells);
+
+        var requiresAssetKindTypeFilter = assetKind.HasValue || !string.IsNullOrWhiteSpace(assetType);
+        var availablePlugins = requiresAssetKindTypeFilter
+            ? pluginSemanticIdMapper.GetAvailablePlugins(pluginManifests, c => c.HasShellDescriptor && c.HasAssetKindTypeFilter == true)
+            : pluginSemanticIdMapper.GetAvailablePlugins(pluginManifests, c => c.HasShellDescriptor);
+
+        if (requiresAssetKindTypeFilter && availablePlugins.Count == 0)
+        {
+            logger.LogWarning("No plugins available that support asset kind/type filtering.");
+            throw new PluginCapabilityNotSupportedException();
+        }
 
         var pluginRequests = pluginRequestBuilder.Build(availablePlugins);
 
-        var response = await pluginDataProvider.GetDataForAllShellDescriptorsAsync(limit, cursor, pluginRequests, cancellationToken).ConfigureAwait(false);
+        var responses = await pluginDataProvider.GetDataForAllShellDescriptorsAsync(limit, cursor, assetKind, assetType, pluginRequests, cancellationToken).ConfigureAwait(false);
 
         var result = new ShellDescriptorsMetaData();
 
         const string Url = $"{ShellsBasePath}";
 
-        foreach (var shellDiscriptor in response)
+        foreach (var responseContent in responses)
         {
-            var responseContent = await shellDiscriptor.ReadAsStringAsync(cancellationToken).ConfigureAwait(false);
-
             try
             {
                 var shellDescriptorData = JsonSerializer.Deserialize<ShellDescriptorsMetaData>(responseContent, JsonSerializationOptions.DeserializationOption);
@@ -129,18 +293,18 @@ public class PluginDataHandler(
 
     public async Task<ShellDescriptorMetaData> GetDataForShellDescriptorAsync(IReadOnlyList<PluginManifest> pluginManifests, string id, CancellationToken cancellationToken)
     {
-        var availablePlugins = multiPluginDataHandler.GetAvailablePlugins(pluginManifests, c => c.HasShellDescriptor);
+        using var activity = DataEngineTracing.StartSpan(DataEngineTracing.Spans.GetPluginMetadataShells, DataEngineTracing.Attributes.ShellId, id);
+
+        var availablePlugins = pluginSemanticIdMapper.GetAvailablePlugins(pluginManifests, c => c.HasShellDescriptor);
 
         var pluginRequests = pluginRequestBuilder.Build(availablePlugins, id);
 
-        var response = await pluginDataProvider.GetDataForShellDescriptorByIdAsync(pluginRequests, cancellationToken).ConfigureAwait(false);
+        var responses = await pluginDataProvider.GetDataForShellDescriptorByIdAsync(pluginRequests, cancellationToken).ConfigureAwait(false);
 
         var url = $"{ShellsBasePath}/{id.EncodeBase64Url()}";
 
-        foreach (var shellDescriptor in response)
+        foreach (var responseContent in responses)
         {
-            var responseContent = await shellDescriptor.ReadAsStringAsync(cancellationToken).ConfigureAwait(false);
-
             try
             {
                 var shellDescriptorData = JsonSerializer.Deserialize<ShellDescriptorMetaData>(responseContent, JsonSerializationOptions.DeserializationOption);
@@ -169,18 +333,18 @@ public class PluginDataHandler(
 
     public async Task<AssetData> GetDataForAssetInformationByIdAsync(IReadOnlyList<PluginManifest> pluginManifests, string id, CancellationToken cancellationToken)
     {
-        var availablePlugins = multiPluginDataHandler.GetAvailablePlugins(pluginManifests, c => c.HasAssetInformation);
+        using var activity = DataEngineTracing.StartSpan(DataEngineTracing.Spans.GetPluginMetadataAssets, DataEngineTracing.Attributes.ShellId, id);
+
+        var availablePlugins = pluginSemanticIdMapper.GetAvailablePlugins(pluginManifests, c => c.HasAssetInformation);
 
         var pluginRequests = pluginRequestBuilder.Build(availablePlugins, id);
 
-        var response = await pluginDataProvider.GetDataForAssetInformationByIdAsync(pluginRequests, cancellationToken).ConfigureAwait(false);
+        var responses = await pluginDataProvider.GetDataForAssetInformationByIdAsync(pluginRequests, cancellationToken).ConfigureAwait(false);
 
         var url = $"assets/{id.EncodeBase64Url()}";
 
-        foreach (var assetInfo in response)
+        foreach (var responseContent in responses)
         {
-            var responseContent = await assetInfo.ReadAsStringAsync(cancellationToken).ConfigureAwait(false);
-
             try
             {
                 var assetData = JsonSerializer.Deserialize<AssetData>(responseContent);
@@ -200,9 +364,11 @@ public class PluginDataHandler(
         throw new ResponseParsingException();
     }
 
-    public async Task<ShellDescriptorsMetaData> GetDataForShellsByAssetIdsAsync(IReadOnlyList<PluginManifest> pluginManifests, IList<SpecificAssetId> specificAssetIds, CancellationToken cancellationToken)
+    public async Task<ShellDescriptorsMetaData> GetDataForShellsByAssetIdsAsync(IReadOnlyList<PluginManifest> pluginManifests, ShellSearchFilter? filter, int limit, string? cursor, CancellationToken cancellationToken)
     {
-        var availablePlugins = multiPluginDataHandler.GetAvailablePlugins(pluginManifests, c => c.HasAssetIdSearch == true);
+        using var activity = DataEngineTracing.StartSpan(DataEngineTracing.Spans.GetPluginMetadataShells);
+
+        var availablePlugins = pluginSemanticIdMapper.GetAvailablePlugins(pluginManifests, c => c.HasAssetIdSearch == true);
 
         if (availablePlugins.Count == 0)
         {
@@ -212,21 +378,21 @@ public class PluginDataHandler(
 
         var pluginRequests = pluginRequestBuilder.Build(availablePlugins);
 
-        var assetIdsHeaderValue = JsonSerializer.Serialize(
-                                                           specificAssetIds.Select(x => new
-                                                           {
-                                                               name = x.Name,
-                                                               value = x.Value
-                                                           }));
+        var assetIdsHeaderValue = filter?.SpecificAssetIds is not null && filter.SpecificAssetIds.Count > 0
+            ? JsonSerializer.Serialize(
+                                       filter.SpecificAssetIds.Select(x => new
+                                       {
+                                           name = x.Name,
+                                           value = x.Value
+                                       }))
+            : null;
 
-        var response = await pluginDataProvider.GetDataForShellDescriptorsByAssetIdsAsync(pluginRequests, assetIdsHeaderValue, cancellationToken).ConfigureAwait(false);
+        var responses = await pluginDataProvider.GetDataForShellDescriptorsByAssetIdsAsync(pluginRequests, assetIdsHeaderValue, filter?.IdShort, limit, cursor, cancellationToken).ConfigureAwait(false);
 
         var result = new ShellDescriptorsMetaData();
 
-        foreach (var shellDescriptor in response)
+        foreach (var responseContent in responses)
         {
-            var responseContent = await shellDescriptor.ReadAsStringAsync(cancellationToken).ConfigureAwait(false);
-
             try
             {
                 var shellDescriptorData = JsonSerializer.Deserialize<ShellDescriptorsMetaData>(responseContent, JsonSerializationOptions.DeserializationOption);

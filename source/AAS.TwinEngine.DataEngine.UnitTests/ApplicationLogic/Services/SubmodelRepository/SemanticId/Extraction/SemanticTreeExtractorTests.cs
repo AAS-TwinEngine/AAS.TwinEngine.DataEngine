@@ -195,7 +195,7 @@ public class SemanticTreeExtractorTests
         submodel.SubmodelElements.Returns([]);
         _elementHelper.GetElementByIdShort(Arg.Any<IEnumerable<ISubmodelElement>>(), "NonExistent").Returns((ISubmodelElement?)null);
 
-        Throws<InternalDataProcessingException>(() => _sut.Extract(submodel, "NonExistent"));
+        Throws<SubmodelElementNotFoundException>(() => _sut.Extract(submodel, "NonExistent"));
     }
 
     [Fact]
@@ -207,7 +207,7 @@ public class SemanticTreeExtractorTests
         _elementHelper.GetElementByIdShort(Arg.Any<IEnumerable<ISubmodelElement>>(), "Prop").Returns(property);
         _elementHelper.GetChildElements(property).Returns((IList<ISubmodelElement>?)null);
 
-        Throws<InternalDataProcessingException>(() => _sut.Extract(submodel, "Prop.Child"));
+        Throws<SubmodelElementNotFoundException>(() => _sut.Extract(submodel, "Prop.Child"));
     }
 
     [Fact]

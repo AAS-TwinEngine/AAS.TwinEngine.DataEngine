@@ -112,7 +112,7 @@ public class AasRepositoryTemplateServiceTests
     }
 
     [Fact]
-    public async Task GetShellTemplateAsync_ShouldThrowInternalDataProcessingException_WhenProductIdCannotBeResolved()
+    public async Task GetShellTemplateAsync_ShouldThrowShellNotFoundException_WhenProductIdCannotBeResolved()
     {
         var shell = CreateShell("urn:uuid:submodel-123");
 
@@ -120,8 +120,50 @@ public class AasRepositoryTemplateServiceTests
         _templateProvider.GetShellTemplateAsync(TemplateId, Arg.Any<CancellationToken>()).Returns(shell);
         _shellTemplateMappingProvider.GetProductIdFromRule(AasIdentifier).Throws(new ResourceNotFoundException());
 
-        await Assert.ThrowsAsync<InternalDataProcessingException>(
+        await Assert.ThrowsAsync<ShellNotFoundException>(
             () => _sut.GetShellTemplateAsync(AasIdentifier, CancellationToken.None));
+    }
+
+    [Fact]
+    public async Task GetSubmodelRefByIdAsync_ShouldThrowShellNotFoundException_WhenNoTemplateMatchesAasIdentifier()
+    {
+        _shellTemplateMappingProvider.GetTemplateId(AasIdentifier).Throws(new ResourceNotFoundException());
+
+        var ex = await Assert.ThrowsAsync<ShellNotFoundException>(
+            () => _sut.GetSubmodelRefByIdAsync(AasIdentifier, CancellationToken.None));
+
+        Assert.Contains(AasIdentifier, ex.Message, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task GetSubmodelRefByIdAsync_ShouldThrowShellNotFoundException_WhenProductIdCannotBeResolved()
+    {
+        _shellTemplateMappingProvider.GetTemplateId(AasIdentifier).Returns(TemplateId);
+        _templateProvider.GetSubmodelRefByIdAsync(TemplateId, Arg.Any<CancellationToken>()).Returns([]);
+        _shellTemplateMappingProvider.GetProductIdFromRule(AasIdentifier).Throws(new ResourceNotFoundException());
+
+        await Assert.ThrowsAsync<ShellNotFoundException>(
+            () => _sut.GetSubmodelRefByIdAsync(AasIdentifier, CancellationToken.None));
+    }
+
+    [Fact]
+    public async Task GetSubmodelRefByIdAsync_ShouldThrowRepositoryNotAvailable_WhenTimeoutOccurs()
+    {
+        _shellTemplateMappingProvider.GetTemplateId(AasIdentifier).Returns(TemplateId);
+        _templateProvider.GetSubmodelRefByIdAsync(TemplateId, Arg.Any<CancellationToken>()).Throws(new RequestTimeoutException());
+
+        await Assert.ThrowsAsync<RepositoryNotAvailableException>(
+            () => _sut.GetSubmodelRefByIdAsync(AasIdentifier, CancellationToken.None));
+    }
+
+    [Fact]
+    public async Task GetSubmodelRefByIdAsync_ShouldThrowInternalDataProcessing_WhenResponseParsingFails()
+    {
+        _shellTemplateMappingProvider.GetTemplateId(AasIdentifier).Returns(TemplateId);
+        _templateProvider.GetSubmodelRefByIdAsync(TemplateId, Arg.Any<CancellationToken>()).Throws(new ResponseParsingException());
+
+        await Assert.ThrowsAsync<InternalDataProcessingException>(
+            () => _sut.GetSubmodelRefByIdAsync(AasIdentifier, CancellationToken.None));
     }
 
     [Fact]

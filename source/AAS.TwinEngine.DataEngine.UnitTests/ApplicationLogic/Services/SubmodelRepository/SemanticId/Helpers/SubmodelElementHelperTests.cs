@@ -62,6 +62,36 @@ public class SubmodelElementHelperTests
     }
 
     [Fact]
+    public void CloneElements_ReturnsRequestedNumberOfIndependentCopies()
+    {
+        var original = new SubmodelElementCollection(
+            idShort: "TestCollection",
+            value: [new Property(idShort: "Child", valueType: DataTypeDefXsd.String, value: "childVal")]
+        );
+
+        var clones = _sut.CloneElements(original, 3);
+
+        Equal(3, clones.Count);
+        Distinct(clones);
+        foreach (var clone in clones)
+        {
+            NotSame(original, clone);
+            var clonedCollection = IsType<SubmodelElementCollection>(clone);
+            Equal("childVal", IsType<Property>(clonedCollection.Value![0]).Value);
+        }
+    }
+
+    [Theory]
+    [InlineData(0)]
+    [InlineData(-1)]
+    public void CloneElements_NonPositiveCount_ReturnsEmpty(int count)
+    {
+        var original = new Property(idShort: "TestProp", valueType: DataTypeDefXsd.String, value: "original");
+
+        Empty(_sut.CloneElements(original, count));
+    }
+
+    [Fact]
     public void GetElementByIdShort_MatchingElement_ReturnsElement()
     {
         var elements = new List<ISubmodelElement>
@@ -134,6 +164,37 @@ public class SubmodelElementHelperTests
         Equal("Item0", result!.IdShort);
     }
 
+    [Theory]
+    [InlineData("Matrix[1][0]")]
+    [InlineData("Matrix%5B1%5D%5B0%5D")]
+    public void GetElementByIdShort_WithNestedBracketIndices_ReturnsInnerListElement(string idShort)
+    {
+        var matrix = new SubmodelElementList(
+            idShort: "Matrix",
+            typeValueListElement: AasSubmodelElements.SubmodelElementList,
+            value: [
+                new SubmodelElementList(AasSubmodelElements.Property, value: [new Property(idShort: "A", valueType: DataTypeDefXsd.String)]),
+                new SubmodelElementList(AasSubmodelElements.Property, value: [new Property(idShort: "B", valueType: DataTypeDefXsd.String)]),
+            ]
+        );
+
+        var result = _sut.GetElementByIdShort([matrix], idShort);
+
+        Equal("B", result!.IdShort);
+    }
+
+    [Fact]
+    public void GetElementByIdShort_WithNestedIndexOnNonList_ThrowsException()
+    {
+        var list = new SubmodelElementList(
+            idShort: "MyList",
+            typeValueListElement: AasSubmodelElements.Property,
+            value: [new Property(idShort: "Item0", valueType: DataTypeDefXsd.String)]
+        );
+
+        Throws<SubmodelElementNotFoundException>(() => _sut.GetElementByIdShort([list], "MyList[0][0]"));
+    }
+
     [Fact]
     public void GetElementFromListByIndex_ValidIndex_ReturnsElement()
     {
@@ -162,7 +223,7 @@ public class SubmodelElementHelperTests
         );
         var elements = new List<ISubmodelElement> { list };
 
-        Throws<InternalDataProcessingException>(() => _sut.GetElementFromListByIndex(elements, "TestList", 5));
+        Throws<SubmodelElementNotFoundException>(() => _sut.GetElementFromListByIndex(elements, "TestList", 5));
     }
 
     [Fact]
@@ -173,7 +234,7 @@ public class SubmodelElementHelperTests
             new Property(idShort: "NotAList", valueType: DataTypeDefXsd.String),
         };
 
-        Throws<InternalDataProcessingException>(() => _sut.GetElementFromListByIndex(elements, "NotAList", 0));
+        Throws<SubmodelElementNotFoundException>(() => _sut.GetElementFromListByIndex(elements, "NotAList", 0));
     }
 
     [Fact]
@@ -215,6 +276,18 @@ public class SubmodelElementHelperTests
 
         NotNull(result);
         Single(result!);
+    }
+
+    [Fact]
+    public void GetChildElements_AnnotatedRelationship_ReturnsAnnotations()
+    {
+        var annotation = new Property(idShort: "Note", valueType: DataTypeDefXsd.String);
+        var reference = new Reference(ReferenceTypes.ExternalReference, [new Key(KeyTypes.GlobalReference, "urn:a")]);
+        var relationship = new AnnotatedRelationshipElement(first: reference, second: reference, idShort: "Rel", annotations: [annotation]);
+
+        var result = _sut.GetChildElements(relationship);
+
+        Same(annotation, Single(result!));
     }
 
     [Fact]

@@ -21,7 +21,14 @@ public class MetaDataHandler(
 
         logger.LogDebug("Start executing get request for shell-descriptors metadata");
 
-        var shellDescriptors = await metaDataService.GetShellDescriptorsAsync(request?.Limit, request?.Cursor, filter, cancellationToken);
+        var shellDescriptors = await metaDataService.GetShellDescriptorsAsync(
+            request?.Limit,
+            request?.Cursor,
+            filter,
+            request?.IdShortFilter,
+            request?.AssetKindFilter,
+            request?.AssetTypeFilter,
+            cancellationToken);
 
         return shellDescriptors.ToDto();
     }

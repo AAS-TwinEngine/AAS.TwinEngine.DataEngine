@@ -5,18 +5,18 @@ meta {
 }
 
 get {
-  url: {{DataEngineBaseUrl}}/shells?limit&cursor
+  url: {{DataEngineBaseUrl}}/shells?idShort&limit&cursor
   body: none
   auth: inherit
 }
 
 params:query {
-  limit: 
-  cursor: 
+  idShort:
+  limit:
+  cursor:
 }
 
 settings {
   encodeUrl: true
   timeout: 0
 }
-​

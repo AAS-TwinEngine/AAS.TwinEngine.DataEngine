@@ -19,9 +19,9 @@ public class MetaDataServiceTests
     public async Task GetShellsAsync_ReturnsShells()
     {
         var expectedShells = new ShellDescriptorsData();
-        _repository.GetShellDescriptorsAsync(null, null, null, Arg.Any<CancellationToken>()).Returns(expectedShells);
+        _repository.GetShellDescriptorsAsync(null, null, null, null, null, null, Arg.Any<CancellationToken>()).Returns(expectedShells);
 
-        var result = await _sut.GetShellDescriptorsAsync(null, null, null, CancellationToken.None);
+        var result = await _sut.GetShellDescriptorsAsync(null, null, null, null, null, null, CancellationToken.None);
 
         Assert.NotNull(result);
     }
@@ -37,9 +37,21 @@ public class MetaDataServiceTests
             ]
         };
         var expectedShells = new ShellDescriptorsData();
-        _repository.GetShellDescriptorsAsync(null, null, filter, Arg.Any<CancellationToken>()).Returns(expectedShells);
+        _repository.GetShellDescriptorsAsync(null, null, filter, null, null, null, Arg.Any<CancellationToken>()).Returns(expectedShells);
 
-        var result = await _sut.GetShellDescriptorsAsync(null, null, filter, CancellationToken.None);
+        var result = await _sut.GetShellDescriptorsAsync(null, null, filter, null, null, null, CancellationToken.None);
+
+        Assert.NotNull(result);
+    }
+
+    [Fact]
+    public async Task GetShellsAsync_ReturnsShells_WithIdShort()
+    {
+        const string idShort = "test-idshort";
+        var expectedShells = new ShellDescriptorsData();
+        _repository.GetShellDescriptorsAsync(null, null, null, idShort, null, null, Arg.Any<CancellationToken>()).Returns(expectedShells);
+
+        var result = await _sut.GetShellDescriptorsAsync(null, null, null, idShort, null, null, CancellationToken.None);
 
         Assert.NotNull(result);
     }

@@ -5,15 +5,16 @@ meta {
 }
 
 get {
-  url: {{DataEngineBaseUrl}}/shells?assetIds={{assetId}}&limit&cursor
+  url: {{DataEngineBaseUrl}}/shells?assetIds={{assetId}}&idShort=&limit&cursor
   body: none
   auth: inherit
 }
 
 params:query {
   assetIds: {{assetId}}
-  limit: 
-  cursor: 
+  idShort:
+  limit:
+  cursor:
 }
 
 settings {
@@ -23,7 +24,7 @@ settings {
 
 docs {
   Retrieves shells filtered by specific asset ID.
-  
+
   The `assetIds` parameter must be a base64url-encoded JSON object:
   {"name":"SerialNumber","value":"SN-1111"}
 }

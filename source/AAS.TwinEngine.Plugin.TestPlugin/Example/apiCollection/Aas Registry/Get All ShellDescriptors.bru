@@ -5,14 +5,16 @@ meta {
 }
 
 get {
-  url: {{DataEngineBaseUrl}}/shell-descriptors?limit&cursor
+  url: {{DataEngineBaseUrl}}/shell-descriptors
   body: none
   auth: inherit
 }
 
 params:query {
-  limit: 
-  cursor: 
+  ~limit:
+  ~cursor:
+  ~assetKind:
+  ~assetType:
 }
 
 settings {

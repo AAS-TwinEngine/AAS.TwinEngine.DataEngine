@@ -1,35 +1,11 @@
-﻿using System.Text.Json;
-
-using AAS.TwinEngine.DataEngine.ApplicationLogic.Exceptions.Application;
+﻿using AAS.TwinEngine.DataEngine.ApplicationLogic.Exceptions.Application;
 using AAS.TwinEngine.DataEngine.ApplicationLogic.Services.AasRegistry;
 using AAS.TwinEngine.DataEngine.DomainModel.AasRegistry;
-using AAS.TwinEngine.DataEngine.Infrastructure.Shared;
 
 namespace AAS.TwinEngine.DataEngine.Infrastructure.Providers.AasRegistryProvider.Services;
 
 public class ShellDescriptorDataHandler(ILogger<ShellDescriptorDataHandler> logger) : IShellDescriptorDataHandler
 {
-    public IList<ShellDescriptor> FillOut(ShellDescriptor template, IList<ShellDescriptorMetaData> metaData)
-    {
-        if (template is null)
-        {
-            throw new InvalidDependencyException(nameof(template), logger);
-        }
-
-        if (metaData is null)
-        {
-            throw new InvalidDependencyException(nameof(metaData), logger);
-        }
-
-        return metaData
-               .Select(value =>
-               {
-                   var clonedDescriptor = Clone(template);
-                   return FillOut(clonedDescriptor, value);
-               })
-               .ToList();
-    }
-
     public ShellDescriptor FillOut(ShellDescriptor template, ShellDescriptorMetaData metaData)
     {
         if (template is null)
@@ -61,29 +37,24 @@ public class ShellDescriptorDataHandler(ILogger<ShellDescriptorDataHandler> logg
         descriptor.GlobalAssetId = metaData.GlobalAssetId;
         descriptor.IdShort = metaData.IdShort;
         descriptor.Id = metaData.Id;
-        descriptor.SpecificAssetIds = metaData.SpecificAssetIds;
-    }
-
-    private ShellDescriptor Clone(ShellDescriptor shellDescriptor)
-    {
-        if (shellDescriptor is null)
+        if (metaData.ParsedAssetKind.HasValue)
         {
-            throw new InvalidDependencyException(nameof(shellDescriptor), logger);
+            descriptor.AssetKind = metaData.ParsedAssetKind.Value;
         }
 
-        try
+        if (!string.IsNullOrWhiteSpace(metaData.AssetType))
         {
-            var content = JsonSerializer.Serialize(shellDescriptor, JsonSerializationOptions.Serialization);
-
-            var cloned = JsonSerializer.Deserialize<ShellDescriptor>(content, JsonSerializationOptions.Serialization)
-                         ?? throw new InternalDataProcessingException();
-
-            return cloned;
+            descriptor.AssetType = metaData.AssetType;
         }
-        catch (Exception ex)
+
+        if (metaData.SpecificAssetIds is not null && metaData.SpecificAssetIds.Count > 0)
         {
-            logger.LogError(ex, "Unexpected error occurred while cloning ShellDescriptor. Object: {@ShellDescriptor}", shellDescriptor);
-            throw new InternalDataProcessingException();
+            foreach (var specificAssetIdData in metaData.SpecificAssetIds)
+            {
+                var descriptorAssetId = descriptor.SpecificAssetIds?.FirstOrDefault(x => x.Name == specificAssetIdData.Name);
+
+                descriptorAssetId?.Value = specificAssetIdData.Value;
+            }
         }
     }
 }

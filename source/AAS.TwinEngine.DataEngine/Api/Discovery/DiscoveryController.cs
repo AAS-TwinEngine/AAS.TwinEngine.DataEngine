@@ -1,10 +1,14 @@
-﻿using System.ComponentModel;
+﻿using System.ComponentModel.DataAnnotations;
 using System.Net;
 
 using AAS.TwinEngine.DataEngine.Api.Discovery.Handler;
 using AAS.TwinEngine.DataEngine.Api.Discovery.Requests;
 using AAS.TwinEngine.DataEngine.Api.Discovery.Responses;
-using AAS.TwinEngine.DataEngine.ApplicationLogic.Exceptions.Responses;
+using AAS.TwinEngine.DataEngine.Api.Shared.OpenApi;
+using AAS.TwinEngine.DataEngine.ApplicationLogic.Extensions;
+using AAS.TwinEngine.DataEngine.ServiceConfiguration.Config;
+
+using AasCore.Aas3_1;
 
 using Asp.Versioning;
 
@@ -22,28 +26,31 @@ public class DiscoveryController(
     ILogger<DiscoveryController> logger,
     IDiscoveryHandler discoveryHandler) : ControllerBase
 {
-    /// <summary>
-    /// Returns a list of Asset Administration Shell IDs linked to specific asset identifiers or the global asset ID
-    /// </summary>
-    /// <param name="assetLinks">A list of specific asset identifiers. Search for the global asset ID is supported by setting "name" to "globalAssetId" (see Constraint AASd-116).</param>
-    /// <param name="limit">The maximum number of elements in the response array</param>
-    /// <param name="cursor">A server-generated identifier retrieved from pagingMetadata that specifies from which position the result listing should continue</param>
-    /// <param name="cancellationToken">Cancellation token.</param>
-    /// <response code="200">Requested Asset Administration Shell IDs</response>
-    /// <response code="400">Bad Request, e.g. the request parameters of the format of the request body is wrong.</response>
-    /// <response code="500">Internal Server Error</response>
     [HttpPost("shellsByAssetLink")]
-    [ProducesResponseType(typeof(ShellsByAssetLinkResponseDto), (int)HttpStatusCode.OK)]
-    [ProducesResponseType(typeof(ServiceErrorResponse), (int)HttpStatusCode.BadRequest)]
-    [ProducesResponseType(typeof(ServiceErrorResponse), (int)HttpStatusCode.InternalServerError)]
+    [OpenApiOperation("SearchAllAssetAdministrationShellIdsByAssetLink", "Returns a list of Asset Administration Shell ids linked to specific Asset identifiers", "")]
+    [IdtaErrorResponses(StatusCodes.Status400BadRequest)]
+    [ProducesResponseType(typeof(ShellsByAssetLinkResponseDto), (int)HttpStatusCode.OK, Description = "Requested Asset Administration Shell ids")]
     public async Task<ActionResult<ShellsByAssetLinkResponseDto>> SearchShellsByAssetLinkAsync(
         [FromBody] AssetLinkDto[] assetLinks,
-        [FromQuery] int? limit,
-        [FromQuery] string? cursor,
+        [FromQuery] [Range(1, PaginationValidationExtensions.MaxRequestedLimit)] int limit = GeneralConfig.DefaultPaginationLimit,
+        [FromQuery] string? cursor = null,
         CancellationToken cancellationToken = default)
     {
         logger.LogInformation("Start request to search shells by asset link");
-        var response = await discoveryHandler.SearchShellsByAssetLinkAsync(assetLinks, limit, cursor, cancellationToken).ConfigureAwait(false);
+        var request = new SearchShellsByAssetLinkRequest(assetLinks, limit, cursor);
+        var response = await discoveryHandler.SearchShellsByAssetLinkAsync(request, cancellationToken).ConfigureAwait(false);
+        return Ok(response);
+    }
+
+    [HttpGet("shells/{aasIdentifier}")]
+    [OpenApiOperation("GetAllAssetLinksById", "Returns a list of specific Asset identifiers based on an Asset Administration Shell id to edit discoverable content", "")]
+    [IdtaErrorResponses(StatusCodes.Status404NotFound)]
+    [ProducesResponseType(typeof(IList<SpecificAssetId>), (int)HttpStatusCode.OK, Description = "Requested specific Asset identifiers")]
+    public async Task<ActionResult<IList<ISpecificAssetId>>> GetSpecificAssetIdByAasIdentifierAsync([FromRoute] string aasIdentifier, CancellationToken cancellationToken = default)
+    {
+        logger.LogInformation("Start request to specific asset identifiers by asset administration shell id");
+        var request = new GetSpecificAssetIdByAasIdentifierRequest(aasIdentifier);
+        var response = await discoveryHandler.GetSpecificAssetIdByAasIdentifierAsync(request, cancellationToken).ConfigureAwait(false);
         return Ok(response);
     }
 }

@@ -98,6 +98,33 @@ internal static class TestData
                    }
                    """;
 
+    public static string CreatePluginResponseForShellDescriptor()
+               => """
+                   {
+                     "assetKind": "Type",
+                     "globalAssetId": "https://example.com/ids/F/5350_5407_2522_6562",
+                     "id": "https://example.com/ids/aas/1170_1160_3052_6568/test/aas",
+                     "defaultThumbnail": {
+                       "path": "https://example.com/share/img/10080308_DE.jpg",
+                       "contentType": "image/svg\u002Bxml"
+                     },
+                     "specificAssetIds": [
+                       {
+                         "name": "LotNumber",
+                         "value": "Test"
+                       },
+                       {
+                         "name": "BatchId",
+                         "value": "Test"
+                       },
+                       {
+                         "name": "SerialNumber",
+                         "value": "Test"
+                       }
+                     ]
+                   }
+                   """;
+
     public static IReadOnlyList<PluginManifest> CreatePluginManifests()
     {
         return new List<PluginManifest>
@@ -128,7 +155,20 @@ internal static class TestData
                      "assetInformation": {
                        "assetKind": "Type",
                        "globalAssetId": "https://example.com/ids/F/5350_5407_2522_6562",
-                       "specificAssetIds": [],
+                       "specificAssetIds": [
+                         {
+                           "name": "LotNumber",
+                           "value": "Test"
+                         },
+                         {
+                           "name": "BatchId",
+                           "value": "Test"
+                         },
+                         {
+                           "name": "SerialNumber",
+                           "value": "Test"
+                         }
+                       ],
                        "defaultThumbnail": {
                          "path": "https://example.com/share/img/10080308_DE.jpg",
                          "contentType": "image/svg\u002Bxml"
@@ -232,6 +272,25 @@ internal static class TestData
                  "id": "https://mm-software.com/ids/aas/000-002",
                  "specificAssetIds": [
                    { "name": "SerialNumber", "value": "SN-4712" }
+                 ]
+               }
+             ]
+           }
+           """;
+
+    public static string CreatePluginResponseForShellDescriptorsFilterByIdShort()
+    => """
+           {
+             "paging_metadata": {
+               "cursor": null
+             },
+             "result": [
+               {
+                 "globalAssetId": "https://mm-software.com/ids/assets/000-001",
+                 "idShort": "Product1",
+                 "id": "https://mm-software.com/ids/aas/000-001",
+                 "specificAssetIds": [
+                   { "name": "SerialNumber", "value": "SN-4711" }
                  ]
                }
              ]

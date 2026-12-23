@@ -1,6 +1,8 @@
 ﻿using System.Net;
 using System.Text;
+using System.Text.Json.Nodes;
 
+using AAS.TwinEngine.DataEngine.Api.Shared;
 using AAS.TwinEngine.DataEngine.ApplicationLogic.Exceptions.Application;
 using AAS.TwinEngine.DataEngine.ApplicationLogic.Services.AasRepository;
 using AAS.TwinEngine.DataEngine.ApplicationLogic.Services.Plugin.Providers;
@@ -59,7 +61,7 @@ public abstract class SerializationControllerTests : IDisposable
         var mockSubmodel = TestData.CreateSubmodel();
         var mockResponse = TestData.CreateShellTemplate();
 
-        _ = _mockSubmodelRepositoryService.GetSubmodelAsync(Arg.Any<string>(), Arg.Any<CancellationToken>()).Returns(mockSubmodel);
+        _ = _mockSubmodelRepositoryService.GetSubmodelAsync(Arg.Any<string>(), null, Arg.Any<CancellationToken>()).Returns(mockSubmodel);
 
         _ = _mockAasRepositoryService.GetShellByIdAsync(Arg.Any<string>(), Arg.Any<CancellationToken>()).Returns(mockResponse);
 
@@ -81,7 +83,7 @@ public abstract class SerializationControllerTests : IDisposable
         var mockSubmodel = TestData.CreateSubmodel();
         var mockResponse = TestData.CreateShellTemplate();
 
-        _ = _mockSubmodelRepositoryService.GetSubmodelAsync(Arg.Any<string>(), Arg.Any<CancellationToken>()).Returns(mockSubmodel);
+        _ = _mockSubmodelRepositoryService.GetSubmodelAsync(Arg.Any<string>(), null, Arg.Any<CancellationToken>()).Returns(mockSubmodel);
 
         _ = _mockAasRepositoryService.GetShellByIdAsync(Arg.Any<string>(), Arg.Any<CancellationToken>()).Returns(mockResponse);
 
@@ -103,7 +105,7 @@ public abstract class SerializationControllerTests : IDisposable
 
         var url = $"/serialization?aasIds={string.Join("&aasIds=", aasIds)}&submodelIds={string.Join("&submodelIds=", submodelIds)}&includeConceptDescriptions=false";
 
-        _ = _mockSubmodelRepositoryService.GetSubmodelAsync(Arg.Any<string>(), Arg.Any<CancellationToken>()).Throws(new SubmodelNotFoundException());
+        _ = _mockSubmodelRepositoryService.GetSubmodelAsync(Arg.Any<string>(), null, Arg.Any<CancellationToken>()).Throws(new SubmodelNotFoundException());
 
         // Act
         var response = await _client.GetAsync(url);
@@ -121,7 +123,7 @@ public abstract class SerializationControllerTests : IDisposable
 
         var url = $"/serialization?aasIds={string.Join("&aasIds=", aasIds)}&submodelIds={string.Join("&submodelIds=", submodelIds)}&includeConceptDescriptions=false";
 
-        _ = _mockSubmodelRepositoryService.GetSubmodelAsync(Arg.Any<string>(), Arg.Any<CancellationToken>()).Throws(new InternalDataProcessingException());
+        _ = _mockSubmodelRepositoryService.GetSubmodelAsync(Arg.Any<string>(), null, Arg.Any<CancellationToken>()).Throws(new InternalDataProcessingException());
 
         // Act
         var response = await _client.GetAsync(url);
@@ -222,12 +224,131 @@ public abstract class SerializationControllerTests : IDisposable
 
         var url = $"/serialization?aasIds={validAasId}&submodelIds={validSubmodelId}&includeConceptDescriptions=false";
 
-        _ = _mockSubmodelRepositoryService.GetSubmodelAsync(Arg.Any<string>(), Arg.Any<CancellationToken>())
+        _ = _mockSubmodelRepositoryService.GetSubmodelAsync(Arg.Any<string>(), null, Arg.Any<CancellationToken>())
             .Throws(new SubmodelNotFoundException());
 
         var response = await _client.GetAsync(url);
 
         Assert.NotEqual(HttpStatusCode.BadRequest, response.StatusCode);
+    }
+
+    [Theory]
+    [InlineData("application/asset-administration-shell-package+xml", "application/asset-administration-shell-package+xml")]
+    [InlineData("application/json", "application/json")]
+    [InlineData("application/xml", "application/xml")]
+    [InlineData("*/*", "application/asset-administration-shell-package+xml")]
+    [InlineData("application/xml, application/json", "application/xml")]
+    public async Task SerializeAsync_ReturnsRequestedContentType_WhenAcceptHeaderIsSupportedAsync(string acceptHeader, string expectedContentType)
+    {
+        // Arrange
+        var aasIds = new[] { "YWFzLTEyMw==" };
+        var submodelIds = new[] { "c3VibW9kZWwtNDU2" };
+
+        var url = $"/serialization?aasIds={string.Join("&aasIds=", aasIds)}&submodelIds={string.Join("&submodelIds=", submodelIds)}&includeConceptDescriptions=false";
+
+        _ = _mockSubmodelRepositoryService.GetSubmodelAsync(Arg.Any<string>(), null, Arg.Any<CancellationToken>()).Returns(TestData.CreateSubmodel());
+        _ = _mockAasRepositoryService.GetShellByIdAsync(Arg.Any<string>(), Arg.Any<CancellationToken>()).Returns(TestData.CreateShellTemplate());
+
+        using var request = new HttpRequestMessage(HttpMethod.Get, url);
+        request.Headers.TryAddWithoutValidation("Accept", acceptHeader);
+
+        // Act
+        var response = await _client.SendAsync(request);
+
+        // Assert
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        Assert.Equal(expectedContentType, response.Content.Headers.ContentType?.MediaType);
+    }
+
+    [Fact]
+    public async Task SerializeAsync_ReturnsDeserializableEnvironment_WhenJsonIsRequestedAsync()
+    {
+        // Arrange
+        var aasIds = new[] { "YWFzLTEyMw==" };
+        var submodelIds = new[] { "c3VibW9kZWwtNDU2" };
+
+        var url = $"/serialization?aasIds={string.Join("&aasIds=", aasIds)}&submodelIds={string.Join("&submodelIds=", submodelIds)}&includeConceptDescriptions=false";
+
+        _ = _mockSubmodelRepositoryService.GetSubmodelAsync(Arg.Any<string>(), null, Arg.Any<CancellationToken>()).Returns(TestData.CreateSubmodel());
+        _ = _mockAasRepositoryService.GetShellByIdAsync(Arg.Any<string>(), Arg.Any<CancellationToken>()).Returns(TestData.CreateShellTemplate());
+
+        using var request = new HttpRequestMessage(HttpMethod.Get, url);
+        request.Headers.TryAddWithoutValidation("Accept", "application/json");
+
+        // Act
+        var response = await _client.SendAsync(request);
+        var content = await response.Content.ReadAsStringAsync();
+
+        // Assert
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+
+        var environment = JsonNode.Parse(content);
+        Assert.NotNull(environment?["assetAdministrationShells"]);
+        Assert.NotNull(environment?["submodels"]);
+    }
+
+    [Fact]
+    public async Task SerializeAsync_WithoutAasIdsAndSubmodelIds_Returns400WithResultAsync()
+    {
+        var response = await _client.GetAsync("/serialization");
+
+        Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+        var message = Assert.Single(JsonNode.Parse(await response.Content.ReadAsStringAsync())!["messages"]!.AsArray())!;
+        Assert.Equal("400", message["code"]!.GetValue<string>());
+        Assert.Equal("Error", message["messageType"]!.GetValue<string>());
+        await _mockAasRepositoryService.DidNotReceiveWithAnyArgs().GetShellByIdAsync(default!, default);
+        await _mockSubmodelRepositoryService.DidNotReceiveWithAnyArgs().GetSubmodelAsync(default!, default, default);
+    }
+
+    [Theory]
+    [InlineData("aasIds=YWFzLTEyMw==")]
+    [InlineData("submodelIds=c3VibW9kZWwtNDU2")]
+    public async Task SerializeAsync_WithOnlyOneKindOfIdentifier_ReturnsOkAsync(string query)
+    {
+        _ = _mockSubmodelRepositoryService.GetSubmodelAsync(Arg.Any<string>(), null, Arg.Any<CancellationToken>()).Returns(TestData.CreateSubmodel());
+        _ = _mockAasRepositoryService.GetShellByIdAsync(Arg.Any<string>(), Arg.Any<CancellationToken>()).Returns(TestData.CreateShellTemplate());
+
+        using var request = new HttpRequestMessage(HttpMethod.Get, $"/serialization?{query}&includeConceptDescriptions=false");
+        request.Headers.TryAddWithoutValidation("Accept", "application/json");
+
+        var response = await _client.SendAsync(request);
+
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+    }
+
+    [Theory]
+    [InlineData("text/csv")]
+    [InlineData("application/pdf")]
+    public async Task SerializeAsync_Returns400_WhenAcceptHeaderIsNotSupportedAsync(string acceptHeader)
+    {
+        // Arrange
+        var aasIds = new[] { "YWFzLTEyMw==" };
+        var submodelIds = new[] { "c3VibW9kZWwtNDU2" };
+
+        var url = $"/serialization?aasIds={string.Join("&aasIds=", aasIds)}&submodelIds={string.Join("&submodelIds=", submodelIds)}&includeConceptDescriptions=false";
+
+        using var request = new HttpRequestMessage(HttpMethod.Get, url);
+        request.Headers.TryAddWithoutValidation("Accept", acceptHeader);
+
+        // Act
+        var response = await _client.SendAsync(request);
+
+        // Assert
+        Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+    }
+
+    [Fact]
+    public async Task OpenApiDocument_AdvertisesAllSupportedSerializationMediaTypesAsync()
+    {
+        // Act
+        var document = await _client.GetStringAsync("/swagger/1.0/swagger.json");
+
+        // Assert
+        var okContent = JsonNode.Parse(document)?["paths"]?["/serialization"]?["get"]?["responses"]?["200"]?["content"]?.AsObject();
+
+        Assert.NotNull(okContent);
+        Assert.Equal([.. SerializationMediaTypes.Supported.Order(StringComparer.Ordinal)],
+                     [.. okContent.Select(contentType => contentType.Key).Order(StringComparer.Ordinal)]);
     }
 
     private static string EncodeBase64Url(string plainText)

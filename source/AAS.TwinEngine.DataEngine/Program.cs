@@ -5,6 +5,7 @@ using AAS.TwinEngine.DataEngine.Infrastructure.Http.Authorization.Middleware;
 using AAS.TwinEngine.DataEngine.Infrastructure.Monitoring;
 using AAS.TwinEngine.DataEngine.Infrastructure.Providers.PluginDataProvider.Services;
 using AAS.TwinEngine.DataEngine.ServiceConfiguration;
+using AAS.TwinEngine.DataEngine.ServiceConfiguration.OpenApi;
 
 using Asp.Versioning;
 
@@ -36,11 +37,11 @@ public class Program
         var allowedHosts = builder.Configuration.GetValue<string>("General:AllowedHosts") ?? "*";
         _ = builder.Services.Configure<Microsoft.AspNetCore.HostFiltering.HostFilteringOptions>(options =>
         {
-            options.AllowedHosts = allowedHosts
-                .Split(';', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
-                .ToList();
+            options.AllowedHosts = [.. allowedHosts.Split(';', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)];
         });
 
+        _ = builder.Services.AddHybridCache();
+        _ = builder.Services.AddMemoryCache();
         builder.Services.ConfigureInfrastructure(builder.Configuration);
         builder.Services.ConfigureApplication(builder.Configuration);
         builder.Services.ConfigureResponseCompression();
@@ -50,13 +51,19 @@ public class Program
             .AddJsonOptions(options =>
             {
                 options.JsonSerializerOptions.Converters.Add(new JsonStringEnumConverter());
-            });
+                // Keeps internal type names of malformed request bodies out of the IDTA error Result.
+                options.AllowInputFormatterExceptionMessages = false;
+            })
+            .AddIdtaInvalidModelStateResponse();
 
         _ = builder.Services.AddEndpointsApiExplorer();
         _ = builder.Services.AddOpenApiDocument(settings =>
         {
             settings.DocumentName = ApiVersion.ToString();
             settings.Title = ApiTitle;
+            settings.OperationProcessors.Add(new ResponseContentTypesOperationProcessor());
+            settings.OperationProcessors.Add(new IdtaResponsesOperationProcessor());
+            settings.OperationProcessors.Add(new IdtaParametersOperationProcessor());
         });
 
         _ = builder.Services.AddApiVersioning(options =>

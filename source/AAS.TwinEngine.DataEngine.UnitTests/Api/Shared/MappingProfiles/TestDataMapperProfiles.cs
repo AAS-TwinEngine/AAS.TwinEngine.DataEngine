@@ -107,7 +107,7 @@ public static class TestDataMapperProfiles
         Extensions = new List<Extension> { CreateExtension() },
         Administration = CreateAdministration(),
         SemanticId = CreateReference(),
-        SupplementalSemanticId = new List<Reference> { CreateReference() },
+        SupplementalSemanticIds = new List<Reference> { CreateReference() },
         Endpoints = new List<EndpointData> { CreateEndpointData() }
     };
 
@@ -116,7 +116,7 @@ public static class TestDataMapperProfiles
         Id = "shell-001",
         IdShort = "ShellShort",
         AssetKind = AssetKind.Type,
-        AssetType = AssetKind.Type,
+        AssetType = "Type",
         GlobalAssetId = "global-asset-id",
         Description = new List<LangStringTextType> { CreateLangStringData() },
         DisplayName = new List<LangStringNameType> { CreateLangStringNameType() },
