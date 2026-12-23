@@ -53,6 +53,35 @@ public class SourceEntityHttpClientTests
         return new SourceEntityHttpClient(_httpClientFactory, _config, _logger);
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task SourceRequest_WhenCallerCancels_PropagatesCancellation(bool byId)
+    {
+        using var cts = new CancellationTokenSource();
+        var sut = CreateSut(new DelegatingTestHandler(_ =>
+        {
+            cts.Cancel();
+            throw new OperationCanceledException(cts.Token);
+        }));
+
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => byId
+            ? sut.GetByIdAsync(EntityKind.Shell, "shell-1", cts.Token)
+            : sut.ReadAllAsync(EntityKind.Shell, cts.Token));
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task SourceRequest_WhenHttpTimesOutWithoutCallerCancellation_IsUnavailable(bool byId)
+    {
+        var sut = CreateSut(new DelegatingTestHandler(_ => throw new OperationCanceledException()));
+
+        await Assert.ThrowsAsync<SourceUnavailableException>(() => byId
+            ? sut.GetByIdAsync(EntityKind.Shell, "shell-1", CancellationToken.None)
+            : sut.ReadAllAsync(EntityKind.Shell, CancellationToken.None));
+    }
+
     [Fact]
     public async Task ReadAllAsync_WhenEndpointDisabled_ReturnsEmptyListWithoutHttpCall()
     {

@@ -1,4 +1,6 @@
-﻿using AAS.TwinEngine.ExportService.ApplicationLogic.Services.Export;
+﻿using System.Globalization;
+
+using AAS.TwinEngine.ExportService.ApplicationLogic.Services.Export;
 using AAS.TwinEngine.ExportService.ServiceConfiguration.Config;
 
 using Cronos;
@@ -50,6 +52,12 @@ public sealed class ExportBackgroundService(
             "Export scheduler started. Cron='{Cron}', RunTimeout={TimeoutMinutes}min.",
             scheduler.CronExpression, scheduler.RunTimeoutMinutes);
 
+        if (scheduler.RunOnStartUp && !stoppingToken.IsCancellationRequested)
+        {
+            _logger.LogInformation("Starting export on scheduler startup.");
+            await TickAsync(stoppingToken).ConfigureAwait(false);
+        }
+
         while (!stoppingToken.IsCancellationRequested)
         {
             var next = cron.GetNextOccurrence(DateTimeOffset.UtcNow, TimeZoneInfo.Utc);
@@ -91,6 +99,7 @@ public sealed class ExportBackgroundService(
 
         using var scope = _serviceProvider.CreateScope();
         var runner = scope.ServiceProvider.GetRequiredService<IExportRunner>();
+        var progress = scope.ServiceProvider.GetRequiredService<ExportRunProgress>();
 
         try
         {
@@ -98,7 +107,15 @@ public sealed class ExportBackgroundService(
         }
         catch (OperationCanceledException ex) when (timeoutCts.IsCancellationRequested && !stoppingToken.IsCancellationRequested)
         {
-            _logger.LogCritical(ex, "Export run exceeded configured timeout of {TimeoutMinutes} minutes and was cancelled.", _config.Value.Scheduler.RunTimeoutMinutes);
+            _logger.LogCritical(ex,
+                "Export run {RunId} exceeded configured timeout of {TimeoutMinutes} minutes and was cancelled. Phase={Phase} EntityKind={EntityKind} BatchNumber={BatchNumber} DurationSeconds={DurationSeconds:F2}s.",
+                progress.RunId, _config.Value.Scheduler.RunTimeoutMinutes, progress.Phase ?? "N/A",
+                progress.EntityKind?.ToString() ?? "N/A", progress.BatchNumber?.ToString(CultureInfo.InvariantCulture) ?? "N/A",
+                progress.ElapsedSeconds);
+        }
+        catch (OperationCanceledException ex) when (stoppingToken.IsCancellationRequested)
+        {
+            _logger.LogInformation(ex, "Export run {RunId} cancelled because the host is stopping.", progress.RunId);
         }
         catch (Exception ex)
         {

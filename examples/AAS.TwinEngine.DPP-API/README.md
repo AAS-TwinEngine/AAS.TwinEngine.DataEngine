@@ -19,7 +19,7 @@ flowchart LR
         TPL["Templates<br/>(source AAS environment)"] --> DE
     end
 
-    DE -->|"read shells, submodels,<br/>descriptors"| EX["Export Service<br/>(cron, every 3 min)"]
+    DE -->|"read shells, submodels,<br/>descriptors"| EX["Export Service<br/>(on startup, then every 3 hours)"]
     EX <-->|"ownership ledger"| ST[("PostgreSQL<br/>export state")]
     EX -->|"create / update / delete"| TG[("Target AAS environment<br/>PostgreSQL")]
     TG --> UI["Target AAS UI<br/>via Nginx :8080"]
@@ -54,6 +54,12 @@ docker compose ps
 ```
 
 The `--build` flag is required because this example builds the Export Service (and the DPP Plugin) from local source. Do not run another TwinEngine example at the same time, because the examples share container names and ports.
+
+### Export scheduling
+
+This example enables `ExportService__Scheduler__RunOnStartUp=true` and schedules subsequent runs every three hours at `0 */3 * * *` (UTC). The service defaults to waiting for the next cron occurrence unless startup runs are explicitly enabled.
+
+The startup run uses the normal export lock and timeout. It runs on every service restart; afterward, the scheduler resumes at the next cron occurrence. If the run fails, the scheduler waits for the next scheduled occurrence. Compose waits for the source and state database to be healthy, but only for the target to start; the target may not yet be ready for the first export.
 
 ## Using the DPP API
 
@@ -101,7 +107,7 @@ DataEngine, the DPP Plugin and the Export Service send traces, logs and metrics 
 | DPP retrieval returns `404` | Check that the first export has finished and that the DPP metadata, shell IDs and submodels match the configured mappings |
 | Swagger reports CORS or `Failed to fetch` | In Swagger, use the server `http://localhost:8083`. Port `8080` is the AAS gateway |
 | Target repository is unhealthy | `docker compose logs target-registry-repository basyx_configuration_target postgres`, and wait for database initialization |
-| Export Service does not start | `docker compose ps`; make sure `postgres` is healthy and `target-registry-repository` has started |
+| Export Service does not start | `docker compose ps`; make sure `postgres` and `target-registry-repository` are healthy |
 | Port already in use | Change the host-side port mapping in `docker-compose.yml` |
 
 ## More Information

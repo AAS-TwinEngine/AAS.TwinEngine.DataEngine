@@ -9,6 +9,7 @@ public static class ApplicationDependencyInjectionExtensions
     {
         _ = services.AddSingleton<ICrudDecisionMaker, CrudDecisionMaker>();
 
+        _ = services.AddScoped<ExportRunProgress>();
         _ = services.AddScoped<IPhaseExecutor, PhaseExecutor>();
         _ = services.AddScoped<IExportRunner, ExportRunner>();
 

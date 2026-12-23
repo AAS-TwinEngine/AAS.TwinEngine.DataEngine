@@ -329,7 +329,7 @@ services:
       - twinengine-network
 
   nginx:
-    image: nginx:1.31.6
+    image: nginx:1.31.11
     container_name: nginx
     ports:
       - "8080:80"
@@ -363,7 +363,7 @@ services:
       nginx:
         condition: service_started
       target-registry-repository:
-        condition: service_started
+        condition: service_healthy
       otel-lgtm:
         condition: service_started
     restart: always
@@ -378,10 +378,10 @@ services:
       # Telemetry: traces, logs and metrics go to the LGTM stack (Grafana on :3000).
       - ExportService__Observability__OtlpEndpoint=http://otel-lgtm:4317
       - ExportService__Observability__ServiceName=ExportService
-      # Scheduling and throughput. Override these in .env for large datasets, e.g.
-      # EXPORT_CRON="0 * * * *", EXPORT_RUN_TIMEOUT_MINUTES=180, EXPORT_PARALLELISM=20.
+      # For large datasets, override EXPORT_RUN_TIMEOUT_MINUTES and EXPORT_PARALLELISM in .env.
       - ExportService__Scheduler__Enabled=true
-      - ExportService__Scheduler__CronExpression=*/3 * * * *
+      - ExportService__Scheduler__RunOnStartUp=true
+      - ExportService__Scheduler__CronExpression=0 */3 * * *
       - ExportService__Scheduler__RunTimeoutMinutes=${EXPORT_RUN_TIMEOUT_MINUTES:-30}
       - ExportService__Resilience__MaxRetryAttempts=3
       - ExportService__Resilience__InitialDelaySeconds=2
@@ -411,11 +411,11 @@ services:
       - ExportService__Sources__Submodels__HealthEndpoint=/healthz
       - ExportService__Sources__Submodels__Limit=250
       - ExportService__Sources__Submodels__Enabled=true
-      - ExportService__Sources__ConceptDescriptions__BaseUrl=http://source-registry-repository:8080
+      - ExportService__Sources__ConceptDescriptions__BaseUrl=http://source-registry-repository:8082
       - ExportService__Sources__ConceptDescriptions__Path=/concept-descriptions
-      - ExportService__Sources__ConceptDescriptions__HealthEndpoint=/healthz
+      - ExportService__Sources__ConceptDescriptions__HealthEndpoint=/health
       - ExportService__Sources__ConceptDescriptions__Limit=250
-      - ExportService__Sources__ConceptDescriptions__Enabled=false
+      - ExportService__Sources__ConceptDescriptions__Enabled=true
       # Targets — write to the independent target environment, which also contains
       # a target-only shell/submodel pair not owned by the exporter.
       - ExportService__Targets__ShellDescriptors__BaseUrl=http://target-registry-repository:8082
@@ -456,7 +456,7 @@ services:
       - twinengine-network
 
   pgadmin:
-    image: dpage/pgadmin4:9.16
+    image: dpage/pgadmin4:9.20.0
     container_name: pgadmin
     ports:
       - "8081:80"

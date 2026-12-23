@@ -7,7 +7,7 @@ volumes:
 
 services:
   nginx:
-    image: nginx:1.31.6
+    image: nginx:1.31.11
     container_name: nginx
     ports:
       - "8080:80"
@@ -251,7 +251,7 @@ services:
       - twinengine-network
 
   keycloak:
-    image: keycloak/keycloak:26.0.6
+    image: keycloak/keycloak:26.7.4
     container_name: keycloak
     environment:
       - KC_DB=postgres
@@ -316,7 +316,7 @@ services:
       - twinengine-network
 
   pgadmin:
-    image: dpage/pgadmin4:9.16
+    image: dpage/pgadmin4:9.20.0
     container_name: pgadmin
     ports:
       - "8081:80"

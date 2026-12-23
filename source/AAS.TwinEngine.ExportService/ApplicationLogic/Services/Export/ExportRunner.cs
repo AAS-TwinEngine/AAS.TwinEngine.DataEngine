@@ -7,7 +7,7 @@ using Microsoft.Extensions.Options;
 
 namespace AAS.TwinEngine.ExportService.ApplicationLogic.Services.Export;
 
-public sealed class ExportRunner(IPhaseExecutor phaseExecutor, IOptions<ExportServiceConfig> config, ILogger<ExportRunner> logger) : IExportRunner
+public sealed class ExportRunner(IPhaseExecutor phaseExecutor, IOptions<ExportServiceConfig> config, ILogger<ExportRunner> logger, ExportRunProgress progress) : IExportRunner
 {
     private static readonly EntityKind[] PhaseOrder =
     [
@@ -21,9 +21,12 @@ public sealed class ExportRunner(IPhaseExecutor phaseExecutor, IOptions<ExportSe
     private readonly IPhaseExecutor _phaseExecutor = phaseExecutor;
     private readonly IOptions<ExportServiceConfig> _config = config;
     private readonly ILogger<ExportRunner> _logger = logger;
+    private readonly ExportRunProgress _progress = progress;
 
     public async Task<ExportRunResult> RunAsync(CancellationToken cancellationToken)
     {
+        _progress.StartRun();
+        using var runScope = _logger.BeginScope(new Dictionary<string, object> { ["RunId"] = _progress.RunId });
         using var runSpan = ExportServiceTracing.StartSpan(ExportServiceTracing.Spans.ExportRun);
 
         var startedAt = DateTimeOffset.UtcNow;
@@ -32,21 +35,43 @@ public sealed class ExportRunner(IPhaseExecutor phaseExecutor, IOptions<ExportSe
         var phases = new Dictionary<EntityKind, PhaseResult>(PhaseOrder.Length);
         var enabledPhases = new List<EntityKind>(PhaseOrder.Length);
 
-        var status = await ExecuteForwardPassAsync(phases, enabledPhases, cancellationToken).ConfigureAwait(false);
-
-        if (status != RunStatus.Aborted)
+        RunStatus status;
+        try
         {
-            status = await ExecuteDeletionPassAsync(phases, enabledPhases, status, cancellationToken).ConfigureAwait(false);
+            status = await ExecuteForwardPassAsync(phases, enabledPhases, cancellationToken).ConfigureAwait(false);
+
+            if (status != RunStatus.Aborted)
+            {
+                status = await ExecuteDeletionPassAsync(phases, enabledPhases, status, cancellationToken).ConfigureAwait(false);
+            }
+        }
+        catch (OperationCanceledException)
+        {
+            LogRunSummary("Cancelled", phases.Values, includeActivePhase: true);
+            throw;
         }
 
         status = ResolveFinalStatus(status, phases.Values);
 
         var finishedAt = DateTimeOffset.UtcNow;
-        _logger.LogInformation(
-            "Export run finished at {FinishedAt:O} with status {Status}. Duration: {DurationSeconds:F1}s.",
-            finishedAt, status, (finishedAt - startedAt).TotalSeconds);
+        LogRunSummary(status, phases.Values, includeActivePhase: status == RunStatus.Aborted);
 
         return new ExportRunResult(startedAt, finishedAt, status, enabledPhases.Where(phases.ContainsKey).Select(kind => phases[kind]).ToList());
+    }
+
+    private void LogRunSummary(object status, IEnumerable<PhaseResult> completed, bool includeActivePhase)
+    {
+        var results = completed.ToList();
+        if (includeActivePhase && _progress.GetActivePhaseResult() is { } active)
+        {
+            results.Add(active);
+        }
+
+        _logger.LogInformation(
+            "Export run finished with status {Status}. Created={Created} Updated={Updated} Deleted={Deleted} Skipped={Skipped} Failed={Failed} CountsScope={CountsScope} DurationSeconds={DurationSeconds:F2}s.",
+            status, results.Sum(result => result.Created), results.Sum(result => result.Updated),
+            results.Sum(result => result.Deleted), results.Sum(result => result.Skipped),
+            results.Sum(result => result.Failed), "ConfirmedOperations", _progress.ElapsedSeconds);
     }
 
     private async Task<RunStatus> ExecuteForwardPassAsync(Dictionary<EntityKind, PhaseResult> phases, List<EntityKind> enabledPhases, CancellationToken cancellationToken)

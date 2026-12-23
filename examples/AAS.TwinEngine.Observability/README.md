@@ -71,7 +71,7 @@ Inside the Compose network, PostgreSQL is available at host `postgres`, port `54
 
 | Service                        | Image or build                                     | Purpose                                              |
 | ------------------------------ | -------------------------------------------------- | ---------------------------------------------------- |
-| `nginx`                        | `nginx:1.31.6`                                     | API gateway and UI proxy                             |
+| `nginx`                        | `nginx:1.31.11`                                     | API gateway and UI proxy                             |
 | `twinengine-dataengine`        | Local build or GHCR image                          | TwinEngine DataEngine with OpenTelemetry export      |
 | `dpp-plugin`                   | Local build or GHCR image                          | dpp plugin with OpenTelemetry export |
 | `template-repository-registry` | `eclipsebasyx/aasenvironment-go:1.0.12`            | Go AAS environment and repositories                  |
@@ -81,7 +81,7 @@ Inside the Compose network, PostgreSQL is available at host `postgres`, port `54
 | `otel-lgtm`                    | `grafana/otel-lgtm:0.29.0`                         | Grafana, Prometheus, and OTLP backends               |
 | `otel-docker-stats-collector`  | OpenTelemetry Collector                            | Docker container metrics collection                  |
 | `docker-resource-exporter`     | Local build                                        | Docker resource metrics exporter                     |
-| `pgadmin`                      | `dpage/pgadmin4:9.16`                              | PostgreSQL administration                            |
+| `pgadmin`                      | `dpage/pgadmin4:9.20.0`                              | PostgreSQL administration                            |
 
 The Go configuration service version `1.0.12` requires PostgreSQL 16 or newer. The Compose file uses PostgreSQL 16 accordingly.
 
