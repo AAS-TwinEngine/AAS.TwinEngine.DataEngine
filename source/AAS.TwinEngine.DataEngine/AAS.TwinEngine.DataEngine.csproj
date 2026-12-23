@@ -44,6 +44,7 @@
 
     <!-- Dependency track - Vulnerabilities -->
     <PackageReference Include="System.Text.Json" Version="[11.0.1]" />
+    <PackageReference Include="YamlDotNet" Version="[18.1.2]" />
   </ItemGroup>
 
 </Project>
