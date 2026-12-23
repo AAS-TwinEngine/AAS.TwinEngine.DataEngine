@@ -77,7 +77,7 @@ public abstract class DescriptionControllerTests : IDisposable
     {
         _ = _mockDescriptionService
             .GetDescriptor(Arg.Any<CancellationToken>())
-            .Throws(new ForbiddenException());
+            .Throws(new ApplicationLogic.Exceptions.Base.ForbiddenException());
 
         var response = await _client.GetAsync("/description");
 
