@@ -178,7 +178,10 @@ public sealed class SourceEntityHttpClient(
     private static string BuildItemUri(string basePath, string identifier)
     {
         var encodedId = Base64Url.Encode(identifier);
-        return basePath.TrimEnd('/') + "/" + encodedId;
+        var queryIndex = basePath.IndexOf('?', StringComparison.Ordinal);
+        var path = queryIndex < 0 ? basePath : basePath[..queryIndex];
+        var query = queryIndex < 0 ? string.Empty : basePath[queryIndex..];
+        return path.TrimEnd('/') + "/" + encodedId + query;
     }
 
     private static SourceEntity ParseSingle(JsonElement root, string fallbackIdentifier)

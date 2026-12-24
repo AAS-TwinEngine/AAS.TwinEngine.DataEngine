@@ -251,6 +251,65 @@ public class SourceEntityHttpClientTests
         Assert.Equal(2, handler.Requests.Count);
     }
 
+    [Theory]
+    [InlineData("/api/v3.0/submodels?extent=withBlobValue&filter=active", true)]
+    [InlineData("/api/v3.0/submodels?extent=withoutBlobValue&filter=active", false)]
+    [InlineData("/api/v3.0/submodels", false)]
+    public async Task ReadAllAsync_WhenReadingSubmodels_UsesConfiguredQueryOnEveryPage(string path, bool includesBlobValue)
+    {
+        _configValue.Sources.Submodels = new EndpointConfig { Enabled = true, Path = path, Limit = 2 };
+        var handler = new DelegatingTestHandler(req =>
+        {
+            var query = req.RequestUri!.Query;
+            var hasBlobValue = query.Split('&', '?').Contains("extent=withBlobValue");
+            var blob = hasBlobValue ? ",\"value\":\"YWJj\"" : string.Empty;
+            var isSecondPage = query.Contains("cursor=next", StringComparison.Ordinal);
+            return new HttpResponseMessage(HttpStatusCode.OK)
+            {
+                Content = new StringContent(isSecondPage
+                    ? $"{{\"result\":[{{\"id\":\"s2\",\"submodelElements\":[{{\"modelType\":\"Blob\"{blob}}}]}}]}}"
+                    : $"{{\"paging_metadata\":{{\"cursor\":\"next\"}},\"result\":[{{\"id\":\"s1\",\"submodelElements\":[{{\"modelType\":\"Blob\"{blob}}}]}}]}}")
+            };
+        });
+        var sut = CreateSut(handler);
+
+        var result = await sut.ReadAllAsync(EntityKind.Submodel, CancellationToken.None);
+
+        Assert.Equal(2, result.Count);
+        Assert.All(result, entity => Assert.Equal(includesBlobValue, entity.RawJson.Contains("\"value\":\"YWJj\"", StringComparison.Ordinal)));
+        Assert.Equal(2, handler.Requests.Count);
+        Assert.All(handler.Requests, request =>
+        {
+            var query = request.RequestUri!.Query.Split(['&', '?'], StringSplitOptions.RemoveEmptyEntries);
+            Assert.Equal(path.Contains("extent=", StringComparison.Ordinal) ? 1 : 0,
+                query.Count(part => part.StartsWith("extent=", StringComparison.OrdinalIgnoreCase)));
+            if (path.Contains("extent=", StringComparison.Ordinal))
+            {
+                Assert.Contains(includesBlobValue ? "extent=withBlobValue" : "extent=withoutBlobValue", query);
+            }
+            Assert.Contains("limit=2", query);
+            if (path.Contains("filter=active", StringComparison.Ordinal))
+            {
+                Assert.Contains("filter=active", query);
+            }
+        });
+        Assert.Contains("cursor=next", handler.Requests[1].RequestUri!.Query);
+    }
+
+    [Fact]
+    public async Task ReadAllAsync_WhenReadingShells_DoesNotRequestBlobExtent()
+    {
+        var handler = new DelegatingTestHandler(_ => new HttpResponseMessage(HttpStatusCode.OK)
+        {
+            Content = new StringContent("[]")
+        });
+        var sut = CreateSut(handler);
+
+        await sut.ReadAllAsync(EntityKind.Shell, CancellationToken.None);
+
+        Assert.DoesNotContain("extent=", Assert.Single(handler.Requests).RequestUri!.Query, StringComparison.OrdinalIgnoreCase);
+    }
+
     [Fact]
     public async Task ReadAllAsync_WhenPathContainsQueryParam_UsesAmpersandForCursor()
     {
@@ -489,6 +548,26 @@ public class SourceEntityHttpClientTests
         var expectedSegment = Base64Url.Encode(identifier);
         var uri = handler.Requests[0].RequestUri?.ToString() ?? string.Empty;
         Assert.Contains("/api/v3.0/shells/" + expectedSegment, uri);
+    }
+
+    [Theory]
+    [InlineData("/api/v3.0/submodels?extent=withBlobValue&filter=active")]
+    [InlineData("/api/v3.0/submodels/?extent=withBlobValue")]
+    public async Task GetByIdAsync_WhenPathContainsQuery_InsertsIdentifierBeforeQuery(string path)
+    {
+        const string identifier = "urn:submodel:present";
+        _configValue.Sources.Submodels = new EndpointConfig { Enabled = true, Path = path };
+        var handler = new DelegatingTestHandler(_ => new HttpResponseMessage(HttpStatusCode.OK)
+        {
+            Content = new StringContent("{\"id\":\"urn:submodel:present\"}")
+        });
+        var sut = CreateSut(handler);
+
+        await sut.GetByIdAsync(EntityKind.Submodel, identifier, CancellationToken.None);
+
+        var uri = Assert.Single(handler.Requests).RequestUri!;
+        Assert.Equal("/api/v3.0/submodels/" + Base64Url.Encode(identifier), uri.AbsolutePath);
+        Assert.Equal(path[path.IndexOf('?')..], uri.Query);
     }
 
     [Fact]

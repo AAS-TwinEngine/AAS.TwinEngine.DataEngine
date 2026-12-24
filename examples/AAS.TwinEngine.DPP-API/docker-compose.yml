@@ -407,7 +407,7 @@ services:
       - ExportService__Sources__Shells__Limit=250
       - ExportService__Sources__Shells__Enabled=true
       - ExportService__Sources__Submodels__BaseUrl=http://twinengine-dataengine:8080
-      - ExportService__Sources__Submodels__Path=/submodels
+      - ExportService__Sources__Submodels__Path=/submodels?extent=withBlobValue
       - ExportService__Sources__Submodels__HealthEndpoint=/healthz
       - ExportService__Sources__Submodels__Limit=250
       - ExportService__Sources__Submodels__Enabled=true

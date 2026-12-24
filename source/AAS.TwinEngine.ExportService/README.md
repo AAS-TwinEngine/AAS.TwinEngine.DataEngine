@@ -59,6 +59,8 @@ Individual target operations or deletion checks can fail without stopping other 
 
 The comparison is against the last exported source content, not a check for independent changes made in the target. For example, an unchanged source item is skipped even if someone has edited its target copy.
 
+The default submodel source path is `/submodels?extent=withBlobValue`, so Blob values are included in exported copies. Administrators can change the path and its query parameters. Configured parameters are sent for both list and individual-item reads, so the source must support them on both endpoints. Removing `extent=withBlobValue` can cause Blob values to be omitted.
+
 ## Removing copies
 
 After the creation and update pass finishes, the service checks for removals:
