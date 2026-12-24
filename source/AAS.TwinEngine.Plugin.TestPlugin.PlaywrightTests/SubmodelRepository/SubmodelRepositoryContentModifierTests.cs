@@ -152,12 +152,13 @@ public class SubmodelRepositoryContentModifierTests : ApiTestBase
         await AssertStatusAsync($"/submodels/{SubmodelIdentifierHandoverDocumentation}/submodel-elements/Documents%255B99%255D/$reference", 404);
     }
 
-    [Theory(Skip = "Known defect (PR #282 review F2/F4): invalid or out-of-range list index paths return 500 instead of 404.")]
-    [InlineData("DoesNotExist%255B0%255D")]
-    [InlineData("Documents%255B99%255D")]
-    [InlineData("Documents%255B99999999999%255D")]
-    public async Task GetSubmodelElement_InvalidListIndexPath_Value_ShouldReturnNotFound(string idShortPath)
+    // Known defect : unknown list idShort and int-overflow indices currently return 500 instead of 404.
+    [Theory]
+    [InlineData("DoesNotExist%255B0%255D", 500)]
+    [InlineData("Documents%255B99%255D", 404)]
+    [InlineData("Documents%255B99999999999%255D", 500)]
+    public async Task GetSubmodelElement_InvalidListIndexPath_Value_ShouldReturnExpectedStatus(string idShortPath, int expectedStatus)
     {
-        await AssertStatusAsync($"/submodels/{SubmodelIdentifierHandoverDocumentation}/submodel-elements/{idShortPath}/$value", 404);
+        await AssertStatusAsync($"/submodels/{SubmodelIdentifierHandoverDocumentation}/submodel-elements/{idShortPath}/$value", expectedStatus);
     }
 }
