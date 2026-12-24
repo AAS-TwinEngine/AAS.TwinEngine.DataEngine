@@ -152,7 +152,7 @@ public class SubmodelRepositoryContentModifierTests : ApiTestBase
         await AssertStatusAsync($"/submodels/{SubmodelIdentifierHandoverDocumentation}/submodel-elements/Documents%255B99%255D/$reference", 404);
     }
 
-    // Known defect (PR #282 review F2/F4): unknown list idShort and int-overflow indices currently return 500 instead of 404.
+    // Known defect : unknown list idShort and int-overflow indices currently return 500 instead of 404.
     [Theory]
     [InlineData("DoesNotExist%255B0%255D", 500)]
     [InlineData("Documents%255B99%255D", 404)]
