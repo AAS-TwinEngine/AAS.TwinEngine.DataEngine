@@ -13,5 +13,5 @@ public class DescriptionService : IDescriptionService
         "https://admin-shell.io/aas/API/3/1/DiscoveryServiceSpecification/SSP-002"
     ];
 
-    public ServiceDescription GetDescriptor(CancellationToken cancellationToken) => new() { Profiles = SupportedProfiles };
+    public ServiceDescription GetDescriptor(CancellationToken cancellationToken) => new() { Profiles = SupportedProfiles.ToArray() };
 }

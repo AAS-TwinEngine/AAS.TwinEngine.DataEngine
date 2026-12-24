@@ -111,6 +111,14 @@ public class IdtaOpenApiDocumentTests : IClassFixture<IdtaOpenApiDocumentTests.D
         Assert.Equal("Requested Description", responses["200"]!["description"]!.GetValue<string>());
     }
 
+    [Fact]
+    public void ServiceDescriptionProfileExample_IsOmitted()
+    {
+        var schema = _document["components"]!["schemas"]!["ServiceDescriptionDto"]!["properties"]!["profiles"]!;
+
+        Assert.Null(schema["example"]);
+    }
+
     [Theory]
     [InlineData("/submodels/{submodelIdentifier}/$value", "level", "deep")]
     [InlineData("/submodels/{submodelIdentifier}/$value", "extent", "withoutBlobValue")]

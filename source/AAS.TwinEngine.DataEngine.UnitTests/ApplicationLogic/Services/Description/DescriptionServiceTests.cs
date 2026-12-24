@@ -25,4 +25,18 @@ public class DescriptionServiceTests
         Assert.Equal(5, result.Profiles!.Count);
         Assert.Equal(ExpectedProfiles, result.Profiles);
     }
+
+    [Fact]
+    public void GetDescriptor_WhenResultIsMutated_DoesNotAffectSubsequentResults()
+    {
+        var sut = new DescriptionService();
+
+        var firstResult = sut.GetDescriptor(CancellationToken.None);
+        firstResult.Profiles![0] = "modified";
+
+        var secondResult = sut.GetDescriptor(CancellationToken.None);
+
+        Assert.NotSame(firstResult.Profiles, secondResult.Profiles);
+        Assert.Equal(ExpectedProfiles, secondResult.Profiles);
+    }
 }
